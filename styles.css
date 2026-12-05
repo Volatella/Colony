@@ -229,3 +229,18 @@ label.range input { flex: 1; }
 .history p { line-height: 1.5; margin: 2px 0 4px; }
 .history ul { margin: 0 0 6px; padding-left: 18px; }
 .history .export { margin-top: 12px; width: 100%; }
+
+/* modding & sharing */
+.dialog textarea { width: 100%; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px; font-family: monospace; font-size: 12px; box-sizing: border-box; }
+.dialog .errors { white-space: pre-wrap; background: #2a1616; border: 1px solid #7a3a3a; color: #f0c0b0; border-radius: 6px; padding: 8px; font-size: 12px; max-height: 180px; overflow-y: auto; }
+.dialog .filebtn { display: block; margin: 0; text-align: center; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel2); color: var(--text); cursor: pointer; }
+.dialog .filebtn:hover { border-color: var(--gold); }
+.dialog .checks { display: flex; flex-wrap: wrap; gap: 0 12px; max-height: 120px; overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
+.dialog .checks label.check { margin: 2px 0; color: var(--text); font-size: 12px; }
+.dialog .checks input, .dialog .slot input[type=checkbox] { width: auto; }
+.dialog .goal-row { margin-bottom: 4px; }
+.dialog details.share { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 8px; }
+.dialog details.share summary { cursor: pointer; color: var(--muted); }
+.dialog .row button { margin-top: 6px; }
+.dialog .linkish { background: none; border: none; color: var(--gold); padding: 0; cursor: pointer; text-decoration: underline; }
+.dialog code { background: #262c3c; border-radius: 3px; padding: 0 3px; }

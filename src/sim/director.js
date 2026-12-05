@@ -1,6 +1,6 @@
 // The Director's own journey: divine domains that grow with use, faith milestones, temples,
 // scenarios with goals, and achievements.
-import { DAYS_PER_YEAR, TICKS_PER_DAY, BUILDINGS, ARTIFACTS } from './defs.js';
+import { DAYS_PER_YEAR, TICKS_PER_DAY, BUILDINGS, ARTIFACTS, ITEMS } from './defs.js';
 import { eraOf, ERAS } from './tech.js';
 import { POWERS } from './powers.js';
 
@@ -39,7 +39,7 @@ export function domainLevel(sim, cat) {
 
 /** Why a power cannot be used yet, or null if it can. */
 export function lockReason(sim, power) {
-  if (BANNED[sim.options.scenario]?.includes(power.id)) return 'Forbidden in this scenario.';
+  if ((BANNED[sim.options.scenario] ?? SCENARIOS[sim.options.scenario]?.banned)?.includes(power.id)) return 'Forbidden in this scenario.';
   if (sim.director.unlimited) return null;
   const tier = tierOf(power);
   if (domainLevel(sim, power.cat) >= tier) return null;
@@ -155,8 +155,49 @@ export function goalProgress(sim) {
       ];
     }
     default:
-      return [];
+      return customProgress(sim, SCENARIOS[g?.id]);
   }
+}
+
+/** Where the colony stands on one goal of a scenario made in the editor or by a mod. */
+export function goalValue(sim, goal) {
+  const { world } = sim;
+  switch (goal.kind) {
+    case 'pop': return world.colonists().length;
+    case 'era': return eraOf(sim);
+    case 'faith': return Math.round(avgFaith(sim));
+    case 'years': return world.colonists().length ? Math.floor(sim.day / DAYS_PER_YEAR) : 0;
+    case 'building': return world.buildingsOf(goal.building).length;
+    case 'techs': return sim.tech.known.length;
+    case 'item': return Math.floor(world.inventory[goal.item] ?? 0);
+    default: return 0;
+  }
+}
+
+function goalLabel(goal) {
+  switch (goal.kind) {
+    case 'pop': return 'Settlers';
+    case 'era': return 'Era';
+    case 'faith': return 'Average faith';
+    case 'years': return 'Years survived';
+    case 'building': return `${BUILDINGS[goal.building]?.name ?? goal.building}s built`;
+    case 'techs': return 'Technologies known';
+    case 'item': return `${ITEMS[goal.item]?.name ?? goal.item} stored`;
+    default: return goal.kind;
+  }
+}
+
+function customProgress(sim, sc) {
+  if (!sc?.goals) return [];
+  const rows = sc.goals.map((goal) => {
+    const value = goalValue(sim, goal);
+    return { label: goalLabel(goal), value: Math.min(value, goal.target), target: goal.target, text: goal.kind === 'era' ? ERAS[value] : undefined };
+  });
+  if (sc.days) {
+    const left = Math.max(0, sc.days - sim.day);
+    rows.push({ label: 'Days left', value: left, target: 0, invert: true, text: `${left} days` });
+  }
+  return rows;
 }
 
 function decide(sim, status, text) {
@@ -191,6 +232,16 @@ export function checkGoal(sim) {
       if (extinct) decide(sim, 'lost', 'the north has claimed them all.');
       else if (sim.day >= 3 * DAYS_PER_YEAR) decide(sim, 'won', `three winters have come and gone, and ${sim.colonyName} still stands in the frozen north.`);
       break;
+    default: {
+      const sc = SCENARIOS[g.id];
+      if (!sc?.goals) break;
+      if (sc.goals.length && pop > 0 && sc.goals.every((goal) => goalValue(sim, goal) >= goal.target)) decide(sim, 'won', `${sim.colonyName} has done all that ${sc.name} asked of it.`);
+      else if (extinct && sc.loseOnExtinct) decide(sim, 'lost', `the last of ${sim.colonyName} is gone.`);
+      else if (sc.days && sim.day >= sc.days) {
+        if (sc.goals.length) decide(sim, 'lost', `time has run out for ${sc.name}.`);
+        else if (pop > 0) decide(sim, 'won', `${sim.colonyName} has endured to the end of ${sc.name}.`);
+      }
+    }
   }
 }
 

@@ -272,6 +272,9 @@ export const BIOMES = {
   },
 };
 
+/** What active mods added that the colony acts on by itself: planned buildings, sown crops, wild herds (see mods.js). */
+export const MODDED = { buildings: [], crops: [], fauna: [], active: [] };
+
 // ---------------------------------------------------------------- artifacts
 /** Relics found in ruins. Each is kept in the colony's stores and grants a lasting effect. */
 export const ARTIFACTS = {

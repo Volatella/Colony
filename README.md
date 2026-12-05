@@ -87,6 +87,13 @@ browsers block ES modules on `file://`.)
   boats of squalls and boats carry the market's goods to distant neighbours. Squalls can capsize
   a boat and leave its crew swimming for shore. On the coast, raiders come by longboat, and the
   Leviathan rises from the deep to hunt the boats.
+- **Mods, scenarios and world codes**: the Mods menu installs JSON mods that add or change
+  items, crops, buildings, creatures, lands, traits, technologies and scenarios. It checks each
+  mod and says exactly what is wrong with a broken one. Two examples ship in `mods/`: Orchards
+  and Hard winters. A scenario editor lets you set the land, settlers, goods, known
+  technologies, forbidden powers, goals and a deadline. A world code, or a `#w=` link, lets a
+  friend begin exactly the same world. Saves can be exported and imported as
+  `.providence.json` files, and each one keeps the mods it was played with.
 - **Sound and seasons**: procedural audio with no asset files (wind, rain, birdsong, crickets,
   and cues for births, deaths, raids and every power). Trees blossom, turn gold and lose their
   leaves, chimneys smoke on cold evenings and buildings rise from scaffolding.
@@ -106,6 +113,11 @@ npm test          # headless simulation tests (Node 20+)
 npm run soak      # balance soak: several seeds for 40 days
 npm run smoke     # browser smoke test with Playwright: fails on any console error
 ```
+
+A mod is a JSON object with an `id`, a `name` and any of the tables `items`, `techs`, `crops`,
+`buildings`, `species`, `traits`, `biomes` and `scenarios`. A new id adds an entry; an existing
+id changes only the fields given. See `mods/orchards.json`, and the `SCHEMA` in
+`src/sim/mods.js` for every field a table accepts.
 
 The simulation (`src/sim/`) has no DOM dependencies and runs headless; the browser layer is
 in `src/ui/`. See [HANDOFF.md](HANDOFF.md) for the architecture and the content roadmap.

@@ -103,7 +103,9 @@ export function makeHuman(sim, x, y, opts = {}) {
   const { world, rng } = sim;
   const p = basePawn(world, x, y);
   p.gender = opts.gender ?? (rng.chance(0.5) ? 'f' : 'm');
-  p.first = opts.first ?? rng.pick(p.gender === 'f' ? FIRST_F : FIRST_M);
+  const taken = new Set(world.pawns.filter((o) => o.kind === 'human' && !o.dead).map((o) => o.first));
+  const pool = (p.gender === 'f' ? FIRST_F : FIRST_M).filter((n) => !taken.has(n));
+  p.first = opts.first ?? rng.pick(pool.length ? pool : p.gender === 'f' ? FIRST_F : FIRST_M);
   p.last = opts.last ?? rng.pick(LAST);
   p.name = `${p.first} ${p.last}`;
   p.age = opts.age ?? Math.round(rng.range(18, 52));

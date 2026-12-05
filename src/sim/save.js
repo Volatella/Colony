@@ -1,0 +1,142 @@
+// Saving and loading a simulation as JSON. Jobs hold closures, so they are dropped:
+// every creature simply chooses a fresh job after loading.
+
+export const SAVE_VERSION = 1;
+
+const TYPED = { Uint8Array, Int32Array, Float32Array, Uint32Array };
+
+function encodeTyped(ta) {
+  const bytes = new Uint8Array(ta.buffer, ta.byteOffset, ta.byteLength);
+  let s = '';
+  const CH = 0x8000;
+  for (let i = 0; i < bytes.length; i += CH) s += String.fromCharCode.apply(null, bytes.subarray(i, i + CH));
+  return { $t: ta.constructor.name, b64: btoa(s) };
+}
+
+function decodeTyped(o) {
+  const s = atob(o.b64);
+  const bytes = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) bytes[i] = s.charCodeAt(i);
+  const Ctor = TYPED[o.$t];
+  return new Ctor(bytes.buffer);
+}
+
+function clone(v) {
+  return v === undefined ? undefined : JSON.parse(JSON.stringify(v));
+}
+
+export function serialize(sim) {
+  const w = sim.world;
+  const pawns = w.pawns.map((p) => {
+    const { job, path, ...rest } = p;
+    return clone(rest);
+  });
+  const buildings = [...w.buildings.values()].map((b) => {
+    const { incoming, ...rest } = b;
+    return clone(rest);
+  });
+  const data = {
+    version: SAVE_VERSION,
+    savedAt: Date.now(),
+    options: { ...sim.options, skipInit: undefined },
+    seed: sim.seed,
+    rng: sim.rng.s,
+    tick: sim.tick,
+    colonyName: sim.colonyName,
+    extinct: sim.extinct,
+    env: clone(sim.env),
+    colony: clone(sim.colony),
+    director: clone(sim.director),
+    storyteller: clone(sim.storyteller),
+    chronicle: sim.chronicle.slice(-400),
+    farmTiles: [...sim.farmTiles],
+    pendingMeteors: clone(sim.pendingMeteors),
+    raids: clone(sim.raids),
+    caravans: clone(sim.caravans),
+    stats: clone(sim.stats),
+    graveyard: sim.graveyard ?? null,
+    world: {
+      w: w.w,
+      h: w.h,
+      terrain: encodeTyped(w.terrain),
+      plant: encodeTyped(w.plant),
+      growth: encodeTyped(w.growth),
+      farm: encodeTyped(w.farm),
+      fire: encodeTyped(w.fire),
+      buildingAt: encodeTyped(w.buildingAt),
+      items: [...w.items.entries()],
+      corpses: clone(w.corpses),
+      buildings,
+      pawns,
+      nextId: w.nextId,
+      inventory: { ...w.inventory },
+      center: { ...w.center },
+      marks: [...w.marks],
+      blessed: [...w.blessed],
+      snowLevel: w.snowLevel,
+    },
+  };
+  return JSON.stringify(data);
+}
+
+/** Restore saved state into a freshly constructed (uninitialised) Simulation. */
+export function restoreInto(sim, json) {
+  const d = typeof json === 'string' ? JSON.parse(json) : json;
+  if (!d || d.version !== SAVE_VERSION) throw new Error('Incompatible save');
+  sim.options = { ...sim.options, ...d.options };
+  sim.seed = d.seed;
+  sim.rng.s = d.rng;
+  sim.tick = d.tick;
+  sim.colonyName = d.colonyName;
+  sim.extinct = d.extinct;
+  sim.env = d.env;
+  sim.colony = d.colony;
+  sim.director = d.director;
+  sim.storyteller = d.storyteller;
+  sim.chronicle = d.chronicle;
+  sim.farmTiles = new Set(d.farmTiles);
+  sim.pendingMeteors = d.pendingMeteors ?? [];
+  sim.raids = d.raids ?? [];
+  sim.caravans = d.caravans ?? [];
+  sim.stats = d.stats;
+  sim.graveyard = d.graveyard ?? undefined;
+  sim.effects = [];
+  const w = sim.world;
+  const s = d.world;
+  if (w.w !== s.w || w.h !== s.h) throw new Error('World size mismatch');
+  w.terrain = decodeTyped(s.terrain);
+  w.plant = decodeTyped(s.plant);
+  w.growth = decodeTyped(s.growth);
+  w.farm = decodeTyped(s.farm);
+  w.fire = decodeTyped(s.fire);
+  w.buildingAt = decodeTyped(s.buildingAt);
+  w.items = new Map(s.items);
+  w.corpses = s.corpses;
+  w.buildings = new Map(s.buildings.map((b) => [b.id, { ...b, incoming: {} }]));
+  w.nextId = s.nextId;
+  w.inventory = s.inventory;
+  w.center = s.center;
+  w.marks = new Set(s.marks);
+  w.blessed = new Set(s.blessed);
+  w.snowLevel = s.snowLevel;
+  w.reservations = new Map();
+  w.allDirty = true;
+  w.dirty = new Set();
+  w.pawns = s.pawns.map((p) => {
+    const q = { ...p, job: null, path: null, asleep: false, moveT: 1, px: p.x, py: p.y, waitUntil: 0, carriedBy: null };
+    if (q.carry && !q.carry.stolen && q.faction === 'colony' && !q.dead) {
+      w.inventory[q.carry.type] = (w.inventory[q.carry.type] ?? 0) + q.carry.qty;
+      q.carry = null;
+    }
+    return q;
+  });
+  for (const c of w.corpses) c.carriedBy = null;
+  // beds held by patients must be reserved again
+  for (const p of w.pawns) {
+    if (p.inBed && !p.dead) {
+      const b = w.buildings.get(p.inBed);
+      if (!b) p.inBed = null;
+    }
+  }
+  return sim;
+}

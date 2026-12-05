@@ -1,0 +1,54 @@
+// Save slots and settings in localStorage.
+const PREFIX = 'providence.';
+export const SLOTS = ['auto', '1', '2', '3'];
+
+function ls() {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+export function listSaves() {
+  const store = ls();
+  if (!store) return [];
+  return SLOTS.map((slot) => {
+    const meta = store.getItem(PREFIX + 'meta.' + slot);
+    return meta ? { slot, ...JSON.parse(meta) } : { slot, empty: true };
+  });
+}
+
+export function saveToSlot(slot, sim) {
+  const store = ls();
+  if (!store) throw new Error('Storage unavailable');
+  const data = sim.save();
+  const alive = sim.world.colonists().filter((p) => !p.dead).length;
+  store.setItem(PREFIX + 'save.' + slot, data);
+  store.setItem(PREFIX + 'meta.' + slot, JSON.stringify({
+    colony: sim.colonyName, date: sim.dateString(), pop: alive, savedAt: Date.now(), size: data.length,
+  }));
+}
+
+export function loadFromSlot(slot) {
+  const store = ls();
+  return store?.getItem(PREFIX + 'save.' + slot) ?? null;
+}
+
+export function deleteSlot(slot) {
+  const store = ls();
+  store?.removeItem(PREFIX + 'save.' + slot);
+  store?.removeItem(PREFIX + 'meta.' + slot);
+}
+
+const DEFAULT_SETTINGS = { autosave: true, pauseOnEvents: true, eventCards: true };
+export function getSettings() {
+  try {
+    return { ...DEFAULT_SETTINGS, ...JSON.parse(ls()?.getItem(PREFIX + 'settings') ?? '{}') };
+  } catch {
+    return { ...DEFAULT_SETTINGS };
+  }
+}
+export function setSettings(s) {
+  ls()?.setItem(PREFIX + 'settings', JSON.stringify(s));
+}

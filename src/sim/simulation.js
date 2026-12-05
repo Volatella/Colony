@@ -18,6 +18,8 @@ import { hourlySocial, dailySocial } from './social.js';
 import { witness } from './powers.js';
 import { makeStoryteller, tickStoryteller } from './storyteller.js';
 import { RAIDER_GANGS, COLONY_NAMES } from './names.js';
+import { an, capitalize } from './text.js';
+import { serialize, restoreInto } from './save.js';
 
 const DISEASES = {
   flu: { name: 'Flu', rate: 0.012, imm: 0.022, drain: 0.15, contagion: 0.02 },
@@ -54,7 +56,17 @@ export class Simulation {
     this.extinct = false;
     this.avoidFn = (i) => (this.world.fire[i] > 0 ? 25 : 0);
     this.listeners = [];
-    this.init();
+    if (!opts.skipInit) this.init();
+  }
+
+  static fromSave(json) {
+    const d = typeof json === 'string' ? JSON.parse(json) : json;
+    const sim = new Simulation({ ...d.options, skipInit: true });
+    return restoreInto(sim, d);
+  }
+
+  save() {
+    return serialize(this);
   }
 
   // ------------------------------------------------------------ time
@@ -486,7 +498,7 @@ export class Simulation {
   onBuilt(b, silent = false) {
     const def = BUILDINGS[b.type];
     if (b.type === 'grave') return;
-    if (!silent) this.log(`The settlers completed a ${def.name.toLowerCase()}.`, 'good');
+    if (!silent) this.log(`The settlers completed ${an(def.name.toLowerCase())}.`, 'good');
     if (b.type === 'shrine') {
       const first = this.world.buildingsOf('shrine').length === 1;
       if (first) {
@@ -500,7 +512,7 @@ export class Simulation {
     const { world } = this;
     if (!world.buildings.has(b.id)) return;
     const def = BUILDINGS[b.type];
-    if (b.type !== 'grave' && b.built) this.log(`A ${def.name.toLowerCase()} was ${reason}.`, 'bad');
+    if (b.type !== 'grave' && b.built) this.log(`${capitalize(an(def.name.toLowerCase()))} was ${reason}.`, 'bad');
     // some materials survive
     const tile = world.entrance(b);
     for (const k in b.delivered) {
@@ -612,13 +624,13 @@ export class Simulation {
           m.retreating = true;
           if (m.job) this.endJob(m, 'retreat');
         }
-        if (active.length) this.log(`${raid.gang[0].toUpperCase() + raid.gang.slice(1)} ${colonistsUp ? 'are retreating' : 'are sacking the colony'}.`, colonistsUp ? 'good' : 'bad');
+        if (active.length) this.log(`${capitalize(raid.gang)} ${colonistsUp ? 'are retreating' : 'are sacking the colony'}.`, colonistsUp ? 'good' : 'bad');
       }
       if (!active.length && !raid.over) {
         raid.over = true;
         const killed = members.filter((m) => m.dead).length;
         if (world.colonists().length) {
-          this.log(killed ? `The raid is over. ${killed} of ${raid.gang} lie dead.` : `${raid.gang[0].toUpperCase() + raid.gang.slice(1)} have been driven off.`, 'good');
+          this.log(killed ? `The raid is over. ${killed} of ${raid.gang} lie dead.` : `${capitalize(raid.gang)} have been driven off.`, 'good');
           for (const p of world.colonists()) addThought(this, p, 'victory');
         }
       }

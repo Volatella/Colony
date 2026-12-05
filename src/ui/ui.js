@@ -5,6 +5,7 @@ import { TRAITS, SKILLS, BUILDINGS, ITEMS, TERRAIN, P, SEASONS, CROPS } from '..
 import { WEATHER, CONDITIONS } from '../sim/environment.js';
 import { describeHealth } from '../sim/pawn.js';
 import { CROP_IDS } from '../sim/world.js';
+import { listSaves, saveToSlot, loadFromSlot, deleteSlot, getSettings, setSettings } from './storage.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const $ = (sel) => document.querySelector(sel);
@@ -17,6 +18,8 @@ export class UI {
     this.tab = 'inspect';
     this.logFilter = 'all';
     this.lastInspect = '';
+    this.settings = getSettings();
+    this.cardQueue = [];
     this.bind();
   }
 
@@ -46,6 +49,36 @@ export class UI {
         this.renderChronicle(true);
       } else if (a === 'follow') {
         this.game.follow = this.game.follow ? null : +el.dataset.pawn;
+      } else if (a === 'card-go') {
+        const id = +el.dataset.pawn;
+        this.closeCard();
+        if (id) {
+          this.select({ pawn: id });
+          this.game.centerOn(id);
+        }
+      } else if (a === 'card-close') this.closeCard();
+      else if (a === 'menu-tab') this.showMenuTab(el.dataset.tab);
+      else if (a === 'slot-save') {
+        try {
+          saveToSlot(el.dataset.slot, this.sim);
+          this.flashHint('Saved.');
+        } catch (err) {
+          this.flashHint('Could not save: ' + err.message);
+        }
+        this.showMenuTab('saves');
+      } else if (a === 'slot-load') {
+        const data = loadFromSlot(el.dataset.slot);
+        if (data) {
+          try {
+            this.game.loadGame(data);
+            $('#modal').hidden = true;
+          } catch (err) {
+            this.flashHint('Could not load: ' + err.message);
+          }
+        }
+      } else if (a === 'slot-delete') {
+        deleteSlot(el.dataset.slot);
+        this.showMenuTab('saves');
       }
     });
     // tooltips
@@ -194,6 +227,7 @@ export class UI {
   update(force = false) {
     const sim = this.sim;
     this.updateTopbar();
+    this.renderSettlerBar();
     if (this.tab === 'inspect') this.renderInspector(force);
     if (this.tab === 'colony') this.renderColony();
     if (this.tab === 'chronicle') this.renderChronicle(force);
@@ -417,7 +451,7 @@ export class UI {
     this.lastLogKey = key;
     let html = `<div class="filters">${[['all', 'All'], ['divine', 'Divine'], ['life', 'Births & deaths'], ['danger', 'Danger']]
       .map(([k, l]) => `<button data-action="filter" data-f="${k}" class="${f === k ? 'active' : ''}">${l}</button>`).join('')}</div>`;
-    html += entries.slice(-250).reverse().map((e) => `<div class="log-entry ${e.kind}"><span class="when">${esc(e.date)}</span>${esc(e.text)}</div>`).join('');
+    html += entries.slice(-250).reverse().map((e) => `<div class="log-entry ${e.kind}" ${e.ref ? `data-action="select-pawn" data-pawn="${e.ref}"` : ''}><span class="when">${esc(e.date)}</span>${esc(e.text)}</div>`).join('');
     $('#tab-chronicle').innerHTML = html;
   }
 
@@ -427,6 +461,12 @@ export class UI {
     const el = document.createElement('div');
     el.className = 'toast ' + e.kind;
     el.textContent = e.text;
+    if (e.ref) {
+      el.dataset.action = 'select-pawn';
+      el.dataset.pawn = e.ref;
+      el.title = 'Click to look';
+    }
+    this.maybeCard(e);
     box.appendChild(el);
     while (box.children.length > 6) box.firstChild.remove();
     setTimeout(() => {
@@ -435,14 +475,71 @@ export class UI {
     }, 6000);
   }
 
+  // ------------------------------------------------------------ settler bar
+  renderSettlerBar() {
+    const cols = this.sim.world.colonists().sort((a, b) => a.child - b.child || a.id - b.id);
+    const sel = this.renderer.selected?.pawn;
+    const html = cols.map((p) => {
+      const col = p.mood < 25 ? '#e05a4a' : p.mood < 45 ? '#e0b040' : '#6cc070';
+      let alert = '';
+      if (p.downed) alert = '✚';
+      else if (p.mental) alert = '!';
+      else if (p.disease) alert = '☣';
+      else if (p.needs.food < 0.1) alert = '◌';
+      const tip = esc(`${p.name} — ${p.downed ? 'downed' : p.mental ? 'mental break' : p.job?.label ?? 'idle'} · mood ${Math.round(p.mood)}`);
+      return `<div class="settler ${sel === p.id ? 'sel' : ''}" data-action="select-pawn" data-pawn="${p.id}" data-tip="${tip}"><span class="dot" style="background:${col}"></span>${esc(p.first)}${p.child ? '<span class="child">child</span>' : ''}${alert ? `<span class="alert">${alert}</span>` : ''}</div>`;
+    }).join('');
+    if (html !== this.lastBar) {
+      $('#settlers').innerHTML = html;
+      this.lastBar = html;
+    }
+  }
+
+  // ------------------------------------------------------------ event cards
+  maybeCard(e) {
+    if (!this.settings.eventCards || e.kind === 'divine' || e.kind === 'info') return;
+    const major = e.kind === 'death' || e.kind === 'birth' || /^Raiders!|married|has fallen|warband|stalking|wandered in|plague|caravan/i.test(e.text);
+    if (!major || $('#modal').hidden === false) return;
+    const title = e.kind === 'death' ? 'A death in the colony' : e.kind === 'birth' ? 'A new life' : /^Raiders!/.test(e.text) ? 'Raid!' :
+      /married/.test(e.text) ? 'A wedding' : /wandered in/.test(e.text) ? 'A newcomer' : /caravan/.test(e.text) ? 'Visitors' : 'Fate stirs';
+    const card = $('#event-card');
+    if (!card.hidden) {
+      card.querySelector('.lines').insertAdjacentHTML('beforeend', `<div>${esc(e.text)}</div>`);
+      return;
+    }
+    card.className = e.kind;
+    card.innerHTML = `<h3>${esc(title)}</h3><div class="small muted">${esc(e.date)}</div><div class="lines"><div>${esc(e.text)}</div></div>
+      <div class="btns">${e.ref ? `<button data-action="card-go" data-pawn="${e.ref}">Look</button>` : ''}<button data-action="card-close">Continue</button></div>`;
+    card.hidden = false;
+    if (this.settings.pauseOnEvents && this.game.speed > 0) {
+      this.resumeSpeed = this.game.speed;
+      this.game.setSpeed(0);
+    }
+  }
+
+  closeCard() {
+    $('#event-card').hidden = true;
+    if (this.resumeSpeed) {
+      this.game.setSpeed(this.resumeSpeed);
+      this.resumeSpeed = 0;
+    }
+  }
+
   // ------------------------------------------------------------ dialogs
   showStart(first = true) {
+    this.firstMenu = first;
+    $('#modal').hidden = false;
+    this.showMenuTab('new');
+  }
+
+  showMenuTab(tab) {
     const m = $('#modal');
-    m.hidden = false;
-    m.innerHTML = `<div class="dialog">
-      <h1>✦ Providence</h1>
-      <div class="tag">A colony that lives by its own will — and a Director who watches over it.</div>
-      <p>A handful of settlers arrive in an untamed land. They will farm, build, hunt, love, quarrel, grieve and pray without any orders from you.
+    const first = this.firstMenu;
+    const tabs = `<div class="menu-tabs">${[['new', 'New world'], ['saves', first ? 'Continue' : 'Save & load'], ['settings', 'Settings']]
+      .map(([k, l]) => `<button data-action="menu-tab" data-tab="${k}" class="${tab === k ? 'active' : ''}">${l}</button>`).join('')}</div>`;
+    let body = '';
+    if (tab === 'new') {
+      body = `<p>A handful of settlers arrive in an untamed land. They will farm, build, hunt, love, quarrel, grieve and pray without any orders from you.
       You are the <b>Director</b>: unseen, unheard, all-powerful. Send rain or drought, miracles or plague, lovers or raiders.
       Your <b>Favor</b> flows from their faith and their fear. Nurture them, test them, or bring them to ruin.</p>
       <div class="row">
@@ -453,11 +550,27 @@ export class UI {
         <div><label>Storyteller</label><select id="opt-story">${Object.entries(STORYTELLERS).map(([k, v]) => `<option value="${k}" ${k === 'fate' ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select></div>
         <div><label>Divine power</label><select id="opt-power"><option value="limited">Earned (Favor)</option><option value="unlimited">Unlimited (sandbox)</option></select></div>
       </div>
-      <button class="go" id="opt-go">Begin</button>
-      ${first ? '' : '<button style="margin-top:8px;width:100%" id="opt-cancel">Return to the current world</button>'}
-      <p class="small muted" style="margin-top:14px">Drag or WASD to pan · Wheel to zoom · <kbd>Space</kbd> pause · <kbd>1</kbd>–<kbd>4</kbd> speed · <kbd>Esc</kbd> cancel · <kbd>F</kbd> follow</p>
-    </div>`;
-    $('#opt-go').addEventListener('click', () => {
+      <button class="go" id="opt-go">Begin</button>`;
+    } else if (tab === 'saves') {
+      body = listSaves().map((s) => {
+        const label = s.slot === 'auto' ? 'Autosave' : `Slot ${s.slot}`;
+        const info = s.empty ? '<span class="muted">Empty</span>' : `<b>${esc(s.colony)}</b> · ${esc(s.date)} · ${s.pop} settlers<br><span class="small muted">Saved ${new Date(s.savedAt).toLocaleString()}</span>`;
+        const canSave = !first && s.slot !== 'auto';
+        return `<div class="slot"><div class="info">${label}<br>${info}</div>
+          ${canSave ? `<button data-action="slot-save" data-slot="${s.slot}">Save</button>` : ''}
+          ${s.empty ? '' : `<button data-action="slot-load" data-slot="${s.slot}">Load</button><button data-action="slot-delete" data-slot="${s.slot}" title="Delete">✕</button>`}</div>`;
+      }).join('');
+    } else {
+      const st = this.settings;
+      body = `<label class="check"><input type="checkbox" id="set-autosave" ${st.autosave ? 'checked' : ''}> Autosave every in-game day</label>
+        <label class="check"><input type="checkbox" id="set-cards" ${st.eventCards ? 'checked' : ''}> Show cards for major events</label>
+        <label class="check"><input type="checkbox" id="set-pause" ${st.pauseOnEvents ? 'checked' : ''}> Pause when an event card appears</label>
+        <h4>Controls</h4><p class="small muted">Drag or WASD to pan · Wheel to zoom · <kbd>Space</kbd> pause · <kbd>1</kbd>–<kbd>4</kbd> speed · <kbd>Esc</kbd> cancel ·
+        <kbd>Shift</kbd>+click to cast repeatedly · <kbd>F</kbd> follow · Click the minimap to jump · Click settlers in the top bar or the chronicle to find them</p>`;
+    }
+    m.innerHTML = `<div class="dialog"><h1>✦ Providence</h1><div class="tag">A colony that lives by its own will — and a Director who watches over it.</div>
+      ${tabs}${body}${first ? '' : '<button style="margin-top:12px;width:100%" id="opt-cancel">Return to the world</button>'}</div>`;
+    $('#opt-go')?.addEventListener('click', () => {
       const seed = parseInt($('#opt-seed').value, 10) || [...$('#opt-seed').value].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
       m.hidden = true;
       this.game.newGame({
@@ -469,10 +582,18 @@ export class UI {
     });
     $('#opt-cancel')?.addEventListener('click', () => {
       m.hidden = true;
+      if (this.menuResume) this.game.setSpeed(this.menuResume);
     });
+    for (const [id, key] of [['#set-autosave', 'autosave'], ['#set-cards', 'eventCards'], ['#set-pause', 'pauseOnEvents']]) {
+      $(id)?.addEventListener('change', (e) => {
+        this.settings[key] = e.target.checked;
+        setSettings(this.settings);
+      });
+    }
   }
 
   showMenu() {
+    this.menuResume = this.game.speed;
     this.game.setSpeed(0);
     this.showStart(false);
   }

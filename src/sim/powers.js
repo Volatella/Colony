@@ -5,6 +5,7 @@ import { addThought, damage, changeOpinion, hasTrait, traitVal } from './pawn.js
 import { addCondition, setWeather } from './environment.js';
 import { startMentalBreak } from './ai.js';
 import { cheb } from './jobs.js';
+import { statusOf, changeAttitude, sendAllies, recruitPrisoner } from './factions.js';
 
 export const CATEGORIES = [
   { id: 'grace', name: 'Grace', desc: 'Gifts and mercies' },
@@ -108,6 +109,33 @@ export const POWERS = [
     desc: 'Steer a merchant caravan toward the colony. They trade surplus for what the colony lacks.',
     apply(sim) {
       if (!sim.spawnCaravan()) return 'No path into the colony.';
+    },
+  },
+  {
+    id: 'treaty', name: 'Peace Treaty', icon: '☮', cat: 'grace', cost: 30, target: 'none', kind: 'miracle',
+    desc: 'Soften the hearts of the most hostile settlement. Their raiders lay down arms and go home.',
+    apply(sim) {
+      const fs = (sim.factions?.list ?? []).filter((f) => f.kind === 'settlement').sort((a, b) => a.attitude - b.attitude);
+      const f = fs[0];
+      if (!f) return 'There is no one to make peace with.';
+      changeAttitude(sim, f, 45, 'a dream of peace');
+      f.peaceUntil = sim.tick + 5 * TICKS_PER_DAY;
+      for (const p of sim.world.pawns) {
+        if (p.faction === 'raiders' && p.fromFaction === f.id && !p.dead) {
+          p.retreating = true;
+          if (p.job) sim.endJob(p, 'peace');
+        }
+      }
+      sim.log(`${f.leader} of ${f.name} wakes from a dream of the Director and sends word of peace.`, 'divine');
+    },
+  },
+  {
+    id: 'callallies', name: 'Call to Arms', icon: '⚐', cat: 'grace', cost: 35, target: 'none', kind: 'miracle',
+    desc: 'Stir a friendly settlement to send warriors to the colony\'s defence for a day.',
+    apply(sim) {
+      const fs = (sim.factions?.list ?? []).filter((f) => f.kind === 'settlement' && f.attitude >= 10).sort((a, b) => b.attitude - a.attitude);
+      if (!fs.length) return 'No neighbour is friendly enough to answer.';
+      if (!sendAllies(sim, fs[0], sim.rng.int(3, 4), 'call')) return 'No path into the colony.';
     },
   },
   {
@@ -287,6 +315,20 @@ export const POWERS = [
     },
   },
   {
+    id: 'enmity', name: 'Sow Enmity', icon: '☍', cat: 'wrath', cost: 30, target: 'none', kind: 'wrath',
+    desc: 'Poison the friendliest neighbour against the colony. Alliances break; raids follow.',
+    apply(sim) {
+      const fs = (sim.factions?.list ?? []).filter((f) => f.kind === 'settlement' && statusOf(f) !== 'hostile').sort((a, b) => b.attitude - a.attitude);
+      const f = fs[0];
+      if (!f) return 'Every neighbour already hates the colony.';
+      f.allied = false;
+      changeAttitude(sim, f, Math.min(-75, -45 - f.attitude), 'a rumour of betrayal');
+      f.peaceUntil = 0;
+      sim.factions.pendingRaids.push({ at: sim.tick + sim.rng.int(8, 24) * 60, f: f.id, scale: 1 });
+      sim.log(`Whispers spread through ${f.name}: ${sim.colonyName} plots against them.`, 'bad');
+    },
+  },
+  {
     id: 'wolves', name: 'Wolf Pack', icon: '☾', cat: 'wrath', cost: 20, target: 'none', kind: 'wrath',
     desc: 'A starving wolf pack hunts the settlers.',
     apply(sim) {
@@ -396,6 +438,21 @@ export const POWERS = [
       }
       addThought(sim, p, 'visions');
       sim.log(`Dark whispers fill ${p.first}'s mind. They glare at their neighbours.`, 'divine', p.id);
+    },
+  },
+  {
+    id: 'turncoat', name: 'Turn Coat', icon: '⇋', cat: 'fate', cost: 25, target: 'pawn', kind: 'neutral',
+    desc: 'Whisper to a raider or prisoner. They turn on their own and join the colony.',
+    apply(sim, { pawn }) {
+      const p = sim.world.getPawn(pawn);
+      if (!p || p.dead || (p.faction !== 'raiders' && p.faction !== 'prisoner')) return 'Choose a raider or prisoner.';
+      if (p.faction === 'raiders') {
+        p.prisoner = { from: p.fromFaction ?? null, resistance: 0, since: sim.tick };
+        if (p.job) sim.endJob(p, 'turned');
+      }
+      p.raidLeader = false;
+      recruitPrisoner(sim, p, 'hears a voice no one else can, throws down their arms');
+      sim.effects.push({ type: 'glow', x: p.x, y: p.y, t: 0, life: 90, color: '#d0c0ff' });
     },
   },
   {

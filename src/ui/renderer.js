@@ -1,5 +1,5 @@
 // Canvas renderer: terrain, plants, buildings, creatures, weather, light and divine effects.
-import { TERRAIN, P, T, BUILDINGS, ITEMS, SPECIES, TICKS_PER_DAY, TICKS_PER_HOUR, CROPS } from '../sim/defs.js';
+import { TERRAIN, P, T, BUILDINGS, ITEMS, SPECIES, TICKS_PER_DAY, TICKS_PER_HOUR, CROPS, DAYS_PER_SEASON } from '../sim/defs.js';
 import { WEATHER } from '../sim/environment.js';
 import { CROP_IDS } from '../sim/world.js';
 import { makeNoise } from '../sim/rng.js';
@@ -90,7 +90,8 @@ export class Renderer {
       fn(c.getContext('2d'));
       return c;
     };
-    const tree = (scale, hue) => mk(TILE * 2, TILE * 2, (g) => {
+    // leaf: { hue, sat, light } — or null for a bare winter tree; blossom adds spring flowers
+    const tree = (scale, hue, leaf = { sat: 45, light: 24 }, blossom = false) => mk(TILE * 2, TILE * 2, (g) => {
       const cx = TILE, cy = TILE;
       g.fillStyle = 'rgba(0,0,0,0.25)';
       g.beginPath();
@@ -98,18 +99,40 @@ export class Renderer {
       g.fill();
       g.fillStyle = '#5a3d22';
       g.fillRect(cx - 1.5, cy, 3, 7 * scale);
+      if (!leaf) {
+        // bare branches
+        g.strokeStyle = '#4a3420';
+        g.lineCap = 'round';
+        const branch = (x0, y0, a, len, w) => {
+          if (len < 1.5) return;
+          const x1 = x0 + Math.cos(a) * len, y1 = y0 + Math.sin(a) * len;
+          g.lineWidth = w;
+          g.beginPath();
+          g.moveTo(x0, y0);
+          g.lineTo(x1, y1);
+          g.stroke();
+          branch(x1, y1, a - 0.5, len * 0.66, w * 0.65);
+          branch(x1, y1, a + 0.45, len * 0.62, w * 0.65);
+        };
+        branch(cx, cy + 1, -Math.PI / 2, 6 * scale, 2.2 * scale);
+        return;
+      }
       const blobs = [[0, -2, 7], [-4, 1, 5], [4, 1, 5], [0, -6, 5]];
       for (const [dx, dy, r] of blobs) {
-        g.fillStyle = `hsl(${hue}, 45%, 24%)`;
+        g.fillStyle = `hsl(${hue}, ${leaf.sat}%, ${leaf.light}%)`;
         g.beginPath();
         g.arc(cx + dx * scale, cy + dy * scale, r * scale, 0, Math.PI * 2);
         g.fill();
       }
       for (const [dx, dy, r] of blobs) {
-        g.fillStyle = `hsl(${hue}, 45%, 34%)`;
+        g.fillStyle = `hsl(${hue}, ${leaf.sat}%, ${leaf.light + 10}%)`;
         g.beginPath();
         g.arc(cx + dx * scale - 1, cy + dy * scale - 1.5, r * scale * 0.6, 0, Math.PI * 2);
         g.fill();
+      }
+      if (blossom) {
+        g.fillStyle = '#f4c8dc';
+        for (const [dx, dy] of [[-4, -3], [3, -5], [5, 1], [-2, 2], [1, -8], [-6, 0]]) g.fillRect(cx + dx * scale, cy + dy * scale, 1.5, 1.5);
       }
     });
     const bush = (ripe) => mk(TILE, TILE, (g) => {
@@ -128,9 +151,18 @@ export class Renderer {
         for (const [dx, dy] of [[5, 9], [9, 7], [11, 11], [7, 12], [10, 9]]) g.fillRect(dx, dy, 2, 2);
       }
     });
+    const sizes = [0.55, 0.8, 1];
+    const autumn = [[32, 70, 34], [14, 62, 32], [45, 70, 36]];
     return {
-      trees: [tree(0.55, 110), tree(0.8, 115), tree(1, 120)],
+      // deciduous trees by season: spring (with blossom), summer, three autumn tints, winter (bare)
+      seasonal: [
+        sizes.map((sc, k) => tree(sc, 100, { sat: 50, light: 30 }, k > 0)),
+        sizes.map((sc, k) => tree(sc, 110 + k * 5)),
+        autumn.map(([h, sat, light]) => sizes.map((sc) => tree(sc, h, { sat, light }))),
+        sizes.map((sc) => tree(sc, 0, null)),
+      ],
       pines: [tree(0.55, 150), tree(0.8, 150), tree(1, 155)],
+      snowyPines: [tree(0.55, 160, { sat: 25, light: 30 }), tree(0.8, 160, { sat: 25, light: 30 }), tree(1, 160, { sat: 25, light: 32 })],
       bush: bush(false),
       bushRipe: bush(true),
     };
@@ -163,6 +195,21 @@ export class Renderer {
     } else if (t === T.WATER || t === T.DEEP) {
       g.fillStyle = 'rgba(255,255,255,0.06)';
       if (h % 3 === 0) g.fillRect(x * TILE + (h % 10), y * TILE + ((h >> 4) % 12), 4, 1);
+      // foam where the water meets the land
+      if (t === T.WATER) {
+        const land = (dx, dy) => {
+          const nx = x + dx, ny = y + dy;
+          return nx >= 0 && ny >= 0 && nx < world.w && ny < world.h && world.terrain[world.idx(nx, ny)] > T.WATER;
+        };
+        g.fillStyle = 'rgba(235,245,250,0.32)';
+        if (land(0, -1)) for (let k = 0; k < TILE; k += 3) g.fillRect(x * TILE + k, y * TILE + ((h >> k) & 1), 2, 1);
+        if (land(0, 1)) for (let k = 0; k < TILE; k += 3) g.fillRect(x * TILE + k, y * TILE + TILE - 1 - ((h >> k) & 1), 2, 1);
+        if (land(-1, 0)) for (let k = 0; k < TILE; k += 3) g.fillRect(x * TILE + ((h >> k) & 1), y * TILE + k, 1, 2);
+        if (land(1, 0)) for (let k = 0; k < TILE; k += 3) g.fillRect(x * TILE + TILE - 1 - ((h >> k) & 1), y * TILE + k, 1, 2);
+        g.fillStyle = 'rgba(235,245,250,0.12)';
+        if (land(0, -1)) g.fillRect(x * TILE, y * TILE + 2, TILE, 1);
+        if (land(0, 1)) g.fillRect(x * TILE, y * TILE + TILE - 3, TILE, 1);
+      }
     } else if (t === T.SAND) {
       g.fillStyle = 'rgba(120,100,60,0.25)';
       g.fillRect(x * TILE + (h % 14), y * TILE + ((h >> 4) % 14), 1, 1);
@@ -225,6 +272,7 @@ export class Renderer {
     this.drawGround(g);
     this.drawBuildings(g);
     this.drawPlants(g);
+    this.drawSmoke(g);
     this.drawCorpses(g);
     this.drawPawns(g);
     this.drawFire(g);
@@ -370,6 +418,12 @@ export class Renderer {
     const { world } = this.sim;
     const { x0, y0, x1, y1 } = this.view;
     const S = this.sprites;
+    // autumn colour arrives over the first days of the season; leaves fall in the last
+    const sim = this.sim;
+    const dayIn = sim.day % DAYS_PER_SEASON;
+    let season = sim.season;
+    if (season === 2 && dayIn < 2) season = 1;
+    if (this.sim.options.biome === 'arid' && season === 3) season = 1;
     for (let y = y0; y <= y1; y++) {
       for (let x = x0; x <= x1; x++) {
         const i = world.idx(x, y);
@@ -378,7 +432,11 @@ export class Renderer {
         if (p === P.TREE) {
           const gr = world.growth[i];
           const stage = gr < 0.35 ? 0 : gr < 0.7 ? 1 : 2;
-          const set = world.terrain[i] === T.MARSH || (hash(i) & 3) === 0 ? S.pines : S.trees;
+          const pine = world.terrain[i] === T.MARSH || (hash(i) & 3) === 0 || this.sim.options.biome === 'tundra';
+          let set;
+          if (pine) set = season === 3 ? S.snowyPines : S.pines;
+          else if (season === 2) set = S.seasonal[2][hash(i * 13) % 3];
+          else set = S.seasonal[season];
           g.drawImage(set[stage], x * TILE - TILE / 2, y * TILE - TILE / 2 - 4);
           if (world.marks.has(i)) {
             g.strokeStyle = 'rgba(255,220,120,0.8)';
@@ -405,6 +463,89 @@ export class Renderer {
     }
   }
 
+  /** A building under construction: blueprint, then foundation and timber frame, then rising walls. */
+  drawConstruction(g, b, d, X, Y, Wd, Ht) {
+    const pr = Math.min(1, b.progress / d.work);
+    if (pr < 0.05) {
+      g.fillStyle = 'rgba(120,160,220,0.16)';
+      g.fillRect(X, Y, Wd, Ht);
+      g.setLineDash([3, 2]);
+      g.strokeStyle = 'rgba(160,200,255,0.8)';
+      g.lineWidth = 1;
+      g.strokeRect(X + 0.5, Y + 0.5, Wd - 1, Ht - 1);
+      g.setLineDash([]);
+      // surveyor's stakes
+      g.fillStyle = '#c8a878';
+      for (const [sx, sy] of [[X, Y], [X + Wd - 2, Y], [X, Y + Ht - 2], [X + Wd - 2, Y + Ht - 2]]) g.fillRect(sx, sy, 2, 2);
+    } else {
+      // foundation
+      g.fillStyle = 'rgba(0,0,0,0.25)';
+      g.fillRect(X + 1, Y + 2, Wd, Ht);
+      g.fillStyle = d.cost?.stone ? '#7c7a80' : '#6e5a40';
+      g.fillRect(X, Y, Wd, Ht);
+      g.fillStyle = 'rgba(255,255,255,0.08)';
+      for (let k = 3; k < Ht; k += 5) g.fillRect(X, Y + k, Wd, 1);
+      // walls rise from the foot of the plot in the second half of the work
+      const wall = Math.max(0, (pr - 0.45) / 0.55);
+      if (wall > 0) {
+        const h = Ht * wall;
+        g.fillStyle = d.color;
+        g.fillRect(X, Y + Ht - h, Wd, h);
+        g.fillStyle = 'rgba(0,0,0,0.2)';
+        g.fillRect(X, Y + Ht - h, Wd, 2);
+      }
+      // timber frame: posts at the corners and along the walls, appearing as work goes on
+      g.fillStyle = '#8a6238';
+      const posts = [];
+      for (let px = 0; px <= Wd - 2; px += 8) posts.push([X + px, Y], [X + px, Y + Ht - 2]);
+      for (let py = 8; py < Ht - 2; py += 8) posts.push([X, Y + py], [X + Wd - 2, Y + py]);
+      const shown = Math.ceil(posts.length * Math.min(1, pr / 0.4));
+      for (let k = 0; k < shown; k++) g.fillRect(posts[k][0], posts[k][1], 2, 2);
+      if (pr > 0.3) {
+        g.strokeStyle = 'rgba(138,98,56,0.9)';
+        g.lineWidth = 1;
+        g.strokeRect(X + 0.5, Y + 0.5, Wd - 1, Ht - 1);
+        // scaffolding cross-braces
+        g.strokeStyle = 'rgba(170,130,80,0.55)';
+        g.beginPath();
+        g.moveTo(X + 1, Y + 1);
+        g.lineTo(X + Wd - 1, Y + Ht - 1);
+        g.moveTo(X + Wd - 1, Y + 1);
+        g.lineTo(X + 1, Y + Ht - 1);
+        g.stroke();
+      }
+    }
+    g.fillStyle = '#222';
+    g.fillRect(X, Y - 4, Wd, 3);
+    g.fillStyle = '#7fd0ff';
+    g.fillRect(X, Y - 4, Wd * pr, 3);
+  }
+
+  /** Smoke from chimneys: kitchens, bakeries, smithies and taverns always, homes when it is cold or evening. */
+  drawSmoke(g) {
+    const sim = this.sim;
+    const t = this.time;
+    const cold = sim.env.temperature < 12;
+    const evening = sim.hour >= 17 || sim.hour < 7;
+    const wind = Math.sin(t * 0.2) * 0.6 + (WEATHER[sim.env.weather]?.lightning ? 1.5 : 0.6);
+    for (const b of sim.world.buildings.values()) {
+      if (!b.built || b.burning) continue;
+      if (b.x > this.view.x1 || b.y > this.view.y1 || b.x + b.w < this.view.x0 || b.y + b.h < this.view.y0) continue;
+      const d = BUILDINGS[b.type];
+      const homely = d.beds || d.shelter;
+      if (!(d.warmth && b.type !== 'campfire') && !(homely && (cold || evening))) continue;
+      const cx = b.x * TILE + b.w * TILE - 5, cy = b.y * TILE + 3;
+      for (let k = 0; k < 5; k++) {
+        const ph = ((t * 0.35 + k / 5 + (b.id % 7) * 0.13) % 1);
+        const r = 1.5 + ph * 4.5;
+        g.fillStyle = `rgba(200,200,205,${0.32 * (1 - ph)})`;
+        g.beginPath();
+        g.arc(cx + ph * 14 * wind + Math.sin(t * 2 + k) * 1.2, cy - ph * 18, r, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+  }
+
   drawBuildings(g) {
     const { world } = this.sim;
     const t = this.time;
@@ -413,25 +554,7 @@ export class Renderer {
       const X = b.x * TILE, Y = b.y * TILE, Wd = b.w * TILE, Ht = b.h * TILE;
       if (b.x > this.view.x1 || b.y > this.view.y1 || b.x + b.w < this.view.x0 || b.y + b.h < this.view.y0) continue;
       if (!b.built) {
-        g.fillStyle = 'rgba(120,160,220,0.18)';
-        g.fillRect(X, Y, Wd, Ht);
-        g.setLineDash([3, 2]);
-        g.strokeStyle = 'rgba(160,200,255,0.8)';
-        g.lineWidth = 1;
-        g.strokeRect(X + 0.5, Y + 0.5, Wd - 1, Ht - 1);
-        g.setLineDash([]);
-        // frame posts appear as work progresses
-        const pr = b.progress / d.work;
-        if (pr > 0) {
-          g.fillStyle = d.color;
-          g.globalAlpha = 0.4 + pr * 0.5;
-          g.fillRect(X + 2, Y + Ht - 3 - (Ht - 6) * pr, Wd - 4, (Ht - 6) * pr);
-          g.globalAlpha = 1;
-        }
-        g.fillStyle = '#222';
-        g.fillRect(X, Y - 4, Wd, 3);
-        g.fillStyle = '#7fd0ff';
-        g.fillRect(X, Y - 4, Wd * pr, 3);
+        this.drawConstruction(g, b, d, X, Y, Wd, Ht);
         continue;
       }
       const dmg = b.hp < 60;
@@ -615,11 +738,6 @@ export class Renderer {
           } else if (b.type === 'kitchen') {
             g.fillStyle = '#5a5050';
             g.fillRect(X + Wd - 7, Y + 2, 4, 6);
-            g.fillStyle = 'rgba(200,200,200,0.25)';
-            const s = (t * 8) % 10;
-            g.beginPath();
-            g.arc(X + Wd - 5, Y - s, 2 + s / 4, 0, Math.PI * 2);
-            g.fill();
           } else if (b.type === 'workshop') {
             g.fillStyle = '#c0c8d0';
             g.fillRect(X + 4, Y + Ht - 8, 6, 3);
@@ -928,7 +1046,7 @@ export class Renderer {
   drawEffects(g) {
     const { sim } = this;
     for (const e of sim.effects) {
-      const k = e.t / e.life;
+      const k = Math.min(1, e.t / e.life);
       const X = e.x * TILE + TILE / 2, Y = e.y * TILE + TILE / 2;
       switch (e.type) {
         case 'dust': {

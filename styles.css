@@ -199,3 +199,25 @@ h4 { margin: 12px 0 4px; font-size: 11px; color: var(--muted); text-transform: u
 .ach-toast.out { opacity: 0; transform: translateY(-8px); }
 #tab-goals .meter .lbl { width: 92px; flex: none; }
 #tab-goals .meter .num { width: auto; min-width: 52px; text-align: right; }
+
+/* Phase 8: onboarding, help, pause indicator, sound toggle */
+#mute-btn, #help-btn { background: none; border: 1px solid rgba(255,255,255,0.15); color: inherit; border-radius: 6px; padding: 3px 8px; cursor: pointer; font-size: 14px; }
+#help-btn { font-weight: bold; min-width: 28px; }
+#mute-btn:hover, #help-btn:hover { border-color: var(--gold); }
+#paused { position: absolute; bottom: 180px; right: 10px; background: rgba(16,18,26,0.82); border: 1px solid rgba(243,217,139,0.45); color: #f3d98b; padding: 4px 14px; border-radius: 14px; font-size: 12px; letter-spacing: 0.05em; pointer-events: none; animation: pausepulse 2.4s ease-in-out infinite; }
+@keyframes pausepulse { 50% { opacity: 0.55; } }
+.tutorial-card { position: absolute; right: 12px; bottom: 214px; width: 300px; background: rgba(24,26,38,0.96); border: 1px solid rgba(243,217,139,0.55); border-radius: 10px; padding: 12px 14px; box-shadow: 0 6px 24px rgba(0,0,0,0.45); z-index: 30; animation: tutin 0.35s ease-out; }
+@keyframes tutin { from { opacity: 0; transform: translateY(10px); } }
+.tutorial-card .t-title { color: #f3d98b; font-weight: bold; margin-bottom: 6px; }
+.tutorial-card .t-text { font-size: 13px; line-height: 1.45; }
+.tutorial-card .t-btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+.tutorial-card button { cursor: pointer; border-radius: 5px; padding: 3px 10px; border: 1px solid rgba(255,255,255,0.2); background: rgba(255,255,255,0.06); color: inherit; }
+.tutorial-card .t-ok { border-color: var(--gold); }
+#help { position: fixed; inset: 0; background: rgba(6,8,14,0.7); display: flex; align-items: center; justify-content: center; z-index: 70; }
+#help[hidden] { display: none; }
+#help .dialog { max-width: 760px; }
+.help-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 4px 18px; }
+.help-grid h4 { margin: 8px 0 2px; color: #f3d98b; }
+.help-grid p { margin: 0; font-size: 13px; line-height: 1.45; }
+label.range { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
+label.range input { flex: 1; }

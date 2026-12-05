@@ -5,6 +5,8 @@ import { UI } from './ui/ui.js';
 import { Minimap } from './ui/minimap.js';
 import { saveToSlot } from './ui/storage.js';
 import { SPECIES } from './sim/defs.js';
+import { SoundEngine } from './ui/audio.js';
+import { Tutorial } from './ui/tutorial.js';
 
 const SPEEDS = [0, 20, 60, 180, 480]; // ticks (game minutes) per real second
 const canvas = document.getElementById('view');
@@ -55,6 +57,8 @@ const game = {
 game.sim = new Simulation({ storyteller: 'fate' });
 game.renderer = new Renderer(canvas, game.sim);
 game.ui = new UI(game);
+game.audio = new SoundEngine(game.ui.settings);
+game.ui.tutorial = new Tutorial(game);
 game.ui.attach(game.sim);
 game.minimap = new Minimap(document.getElementById('minimap'), game);
 game.renderer.resize();
@@ -145,6 +149,23 @@ canvas.addEventListener('wheel', (e) => {
 
 window.addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  const help = document.getElementById('help');
+  if (e.key === '?' || (e.key === 'Escape' && !help.hidden)) {
+    game.ui.toggleHelp(e.key === '?' ? undefined : false);
+    return;
+  }
+  const tabKeys = { i: 'inspect', c: 'colony', o: 'world', t: 'tech', g: 'goals', l: 'chronicle' };
+  const k = e.key.toLowerCase();
+  if (!e.ctrlKey && !e.metaKey && !e.altKey && document.getElementById('modal').hidden) {
+    if (tabKeys[k]) {
+      game.ui.setTab(tabKeys[k]);
+      return;
+    }
+    if (k === 'm') {
+      game.ui.toggleMute();
+      return;
+    }
+  }
   if (e.key === 'Shift') game.shiftHeld = true;
   keys.add(e.key.toLowerCase());
   if (e.key === ' ') {
@@ -205,6 +226,7 @@ function frame(now) {
   game.renderer.clampCam();
   game.renderer.render(dt);
   game.minimap.update(dt);
+  game.audio.update(game.sim, modalOpen ? 0 : game.speed, dt);
   // autosave once per in-game day
   if (!modalOpen && game.ui.settings.autosave && game.sim.day !== game.lastAutosaveDay) {
     if (game.lastAutosaveDay !== undefined) {
@@ -220,6 +242,7 @@ function frame(now) {
   if (uiTimer > 0.25) {
     uiTimer = 0;
     game.ui.update();
+    game.ui.tutorial.update();
   }
   requestAnimationFrame(frame);
 }

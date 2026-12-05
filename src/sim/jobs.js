@@ -6,6 +6,7 @@ import { CROP_IDS } from './world.js';
 import { addThought, workSpeed, gainSkill, hasTrait, changeOpinion, traitVal } from './pawn.js';
 import { attack } from './combat.js';
 import { makePrisoner } from './factions.js';
+import { knows, addResearch, ensureProject, researchRate } from './tech.js';
 import { an } from './text.js';
 
 export const RUNNING = 0, DONE = 1, FAIL = 2;
@@ -200,6 +201,7 @@ export function jobEat(sim, p) {
   let foodType = null;
   if (storage) {
     if (world.inventory.meal > 0) foodType = 'meal';
+    else if (world.inventory.bread > 0) foodType = 'bread';
     else {
       let best = 0;
       const abstain = hasCommandment(sim, 'noMeat') && p.needs.food > 0.12 && !p.cultist;
@@ -420,9 +422,12 @@ export function jobMine(sim, p, wantIron) {
 
 export function jobSow(sim, p) {
   const { world } = sim;
-  if (!sim.env.growing) return null;
+  // in the cold only hardy crops can go in the ground
+  const cold = !sim.env.growing;
+  if (cold && sim.env.temperature < -4) return null;
+  const sowable = (i) => world.farm[i] && (!cold || CROPS[CROP_IDS[world.farm[i]]]?.hardy);
   const r = findPath(world, hereOf(world, p), {
-    match: (i) => world.farm[i] && world.plant[i] === P.NONE && !world.isReserved('farm:' + i, p.id) && world.fire[i] <= 0,
+    match: (i) => sowable(i) && world.plant[i] === P.NONE && !world.isReserved('farm:' + i, p.id) && world.fire[i] <= 0,
     maxNodes: 6000,
   });
   if (!r) return null;
@@ -433,7 +438,7 @@ export function jobSow(sim, p) {
     for (let dx = -2; dx <= 2 && tiles.length < 6; dx++) {
       if (!world.inBounds(x0 + dx, y0 + dy)) continue;
       const i = world.idx(x0 + dx, y0 + dy);
-      if (i !== r.end && world.farm[i] && world.plant[i] === P.NONE && !world.isReserved('farm:' + i, p.id)) tiles.push(i);
+      if (i !== r.end && sowable(i) && world.plant[i] === P.NONE && !world.isReserved('farm:' + i, p.id)) tiles.push(i);
     }
   }
   const toils = [];
@@ -476,7 +481,7 @@ export function jobHarvest(sim, p) {
         if (world.plant[i] !== P.CROP || world.growth[i] < 1) return;
         const cdef = CROPS[CROP_IDS[world.farm[i]]];
         const bonus = world.blessed?.has(i) ? 1.5 : 1;
-        const qty = Math.round(cdef.yield * bonus * (0.8 + p.skills.farming * 0.03));
+        const qty = Math.round(cdef.yield * bonus * (knows(sim, 'rotation') ? 1.33 : 1) * (0.8 + p.skills.farming * 0.03));
         world.setPlant(i, P.NONE);
         if (p.carry && p.carry.type === cdef.item) p.carry.qty += qty;
         else if (!p.carry) p.carry = { type: cdef.item, qty };
@@ -618,6 +623,30 @@ export function jobConstruct(sim, p) {
   return null;
 }
 
+/** Bake grain into bread at the bakery. */
+export function jobBake(sim, p) {
+  const { world } = sim;
+  if (world.inventory.grain < 3) return null;
+  const oven = nearestBuilding(world, p, (b) => b.built && BUILDINGS[b.type].bake && !world.isReserved('cook:' + b.id, p.id));
+  if (!oven) return null;
+  const storage = nearestStorage(world, p);
+  if (!storage) return null;
+  world.reserve('cook:' + oven.id, p.id);
+  const batch = Math.min(9, world.inventory.grain - (world.inventory.grain % 3));
+  return makeJob('bake', 'Baking bread', [
+    ...takeFromStorageToils(sim, p, storage, 'grain', batch),
+    { k: 'goto', tile: world.entrance(oven), adj: true },
+    {
+      k: 'work', ticks: 25 * batch, skill: 'cooking',
+      done: () => {
+        if (!p.carry || p.carry.type !== 'grain') return false;
+        p.carry = { type: 'bread', qty: Math.floor((p.carry.qty / 3) * 2) + (p.skills.cooking >= 8 && sim.rng.chance(0.3) ? 1 : 0) };
+      },
+    },
+    { k: 'deliver' },
+  ]);
+}
+
 export function jobCook(sim, p) {
   const { world } = sim;
   const raw = RAW_FOOD.filter((f) => world.inventory[f] >= 2 && !(f === 'meat' && hasCommandment(sim, 'noMeat'))).sort((a, b) => world.inventory[b] - world.inventory[a])[0];
@@ -646,11 +675,15 @@ export function jobCook(sim, p) {
 
 export function jobCraft(sim, p) {
   const { world } = sim;
-  const shop = nearestBuilding(world, p, (b) => b.built && BUILDINGS[b.type].craft && !world.isReserved('craft:' + b.id, p.id));
-  if (!shop) return null;
   const want = sim.colony.craftWant;
   if (!want) return null;
-  const recipe = want === 'tools' ? { wood: 6, iron: 3 } : want === 'bows' ? { wood: 8 } : { wood: 5, stone: 3 };
+  // the smithy is preferred for metalwork; parkas are sewn in the workshop
+  const smithable = want !== 'parkas';
+  const shop = (smithable && nearestBuilding(world, p, (b) => b.built && BUILDINGS[b.type].smith && !world.isReserved('craft:' + b.id, p.id))) ||
+    nearestBuilding(world, p, (b) => b.built && BUILDINGS[b.type].craft && !BUILDINGS[b.type].smith && !world.isReserved('craft:' + b.id, p.id));
+  if (!shop) return null;
+  const recipe = want === 'tools' ? { wood: 6, iron: 3 } : want === 'bows' ? { wood: 8 } : want === 'parkas' ? { hides: 4 } : { wood: 5, stone: 3 };
+  const speed = BUILDINGS[shop.type].smith ? 2 : 1;
   for (const k in recipe) if (world.inventory[k] < recipe[k]) return null;
   const storage = nearestStorage(world, p);
   if (!storage) return null;
@@ -666,7 +699,7 @@ export function jobCraft(sim, p) {
     },
     { k: 'goto', tile: world.entrance(shop), adj: true },
     {
-      k: 'work', ticks: 240, skill: 'crafting',
+      k: 'work', ticks: 240 / speed, skill: 'crafting',
       done: () => {
         p.carry = { type: want, qty: 1 };
       },
@@ -677,7 +710,7 @@ export function jobCraft(sim, p) {
 
 export function jobEquip(sim, p) {
   const { world } = sim;
-  const want = !p.gear.tool && world.inventory.tools > 0 ? 'tools' : !p.gear.weapon && world.inventory.weapons > 0 ? 'weapons' : !p.gear.bow && world.inventory.bows > 0 && p.skills.combat >= 3 ? 'bows' : null;
+  const want = !p.gear.tool && world.inventory.tools > 0 ? 'tools' : !p.gear.coat && world.inventory.parkas > 0 ? 'parkas' : !p.gear.weapon && world.inventory.weapons > 0 ? 'weapons' : !p.gear.bow && world.inventory.bows > 0 && p.skills.combat >= 3 ? 'bows' : null;
   if (!want) return null;
   const storage = nearestStorage(world, p);
   if (!storage) return null;
@@ -690,6 +723,7 @@ export function jobEquip(sim, p) {
         world.inventory[want]--;
         if (want === 'tools') p.gear.tool = true;
         else if (want === 'bows') p.gear.bow = true;
+        else if (want === 'parkas') p.gear.coat = true;
         else p.gear.weapon = true;
       },
     },
@@ -742,7 +776,7 @@ export function jobTend(sim, p) {
         if (target.dead) return false;
         const herbs = world.inventory.herbs > 0;
         if (herbs) world.inventory.herbs--;
-        const q = Math.min(1, 0.35 + p.skills.medicine * 0.04 + (herbs ? 0.25 : 0));
+        const q = Math.min(1, 0.35 + p.skills.medicine * 0.04 + (herbs ? 0.25 : 0) + (knows(sim, 'medicine') ? 0.2 : 0));
         target.bleeding *= 1 - q;
         for (const inj of target.injuries) inj.tended = true;
         target.tendQuality = q;
@@ -761,7 +795,7 @@ export function jobFeed(sim, p) {
   if (!patient) return null;
   const storage = nearestStorage(world, p);
   if (!storage) return null;
-  const food = world.inventory.meal > 0 ? 'meal' : RAW_FOOD.find((f) => world.inventory[f] > 0);
+  const food = world.inventory.meal > 0 ? 'meal' : world.inventory.bread > 0 ? 'bread' : RAW_FOOD.find((f) => world.inventory[f] > 0);
   if (!food) return null;
   world.reserve('feed:' + patient.id, p.id);
   const qty = Math.max(1, Math.ceil((0.9 - patient.needs.food) / ITEMS[food].food));
@@ -914,6 +948,8 @@ export function jobPray(sim, p) {
 
 export function jobRelax(sim, p) {
   const { world } = sim;
+  const tavern = nearestBuilding(world, p, (b) => b.built && BUILDINGS[b.type].joy);
+  if (tavern && sim.rng.chance(0.7)) return jobTavern(sim, p, tavern);
   const fire = nearestBuilding(world, p, (b) => b.built && (b.type === 'campfire' || b.type === 'shrine'));
   let tile;
   if (fire && sim.rng.chance(0.6)) {
@@ -935,6 +971,77 @@ export function jobRelax(sim, p) {
         return RUNNING;
       },
     },
+  ]);
+}
+
+function jobTavern(sim, p, tavern) {
+  const { world } = sim;
+  return makeJob('relax', 'Drinking at the tavern', [
+    { k: 'goto', tile: world.entrance(tavern), adj: true },
+    {
+      k: 'work', ticks: sim.rng.int(90, 180),
+      onTick: () => {
+        p.needs.joy = Math.min(1, p.needs.joy + 0.007);
+        return RUNNING;
+      },
+      done: () => {
+        // company at the tavern breeds friendship
+        for (const o of world.pawnsNear(p.x, p.y, 3, (q) => q !== p && q.faction === 'colony' && q.job?.label === 'Drinking at the tavern')) {
+          changeOpinion(p, o, 2.5);
+          changeOpinion(o, p, 2.5);
+        }
+        addThought(sim, p, 'tavern');
+      },
+    },
+  ]);
+}
+
+/** Study at a research desk. */
+export function jobResearch(sim, p) {
+  const { world } = sim;
+  if (!ensureProject(sim)) return null;
+  const bench = nearestBuilding(world, p, (b) => b.built && BUILDINGS[b.type].research && !world.isReserved('research:' + b.id, p.id));
+  if (!bench) return null;
+  world.reserve('research:' + bench.id, p.id);
+  return makeJob('research', 'Studying', [
+    { k: 'goto', tile: world.entrance(bench), adj: true },
+    {
+      k: 'work', ticks: 240, skill: 'social',
+      onTick: () => {
+        addResearch(sim, researchRate(p) * 0.04);
+        return RUNNING;
+      },
+      done: () => gainSkill(p, 'crafting', 0.5),
+    },
+  ]);
+}
+
+/** Fish from the shore. */
+export function jobFish(sim, p) {
+  const { world } = sim;
+  const r = findPath(world, hereOf(world, p), {
+    match: (i) => {
+      if (world.terrain[i] <= T.WATER || world.isReserved('fish:' + i, p.id)) return false;
+      const x = world.tx(i), y = world.ty(i);
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        if (world.inBounds(x + dx, y + dy) && world.terrain[world.idx(x + dx, y + dy)] <= T.WATER) return true;
+      }
+      return false;
+    },
+    maxNodes: 5000,
+  });
+  if (!r) return null;
+  world.reserve('fish:' + r.end, p.id);
+  return makeJob('fish', 'Fishing', [
+    { k: 'goto', tile: r.end },
+    {
+      k: 'work', ticks: 200,
+      done: () => {
+        const catchQ = Math.max(0, Math.round(sim.rng.range(0.5, 2.5) + p.skills.farming * 0.12 + (sim.season === 3 ? -1 : 0)));
+        if (catchQ > 0) p.carry = { type: 'fish', qty: catchQ };
+      },
+    },
+    { k: 'deliver' },
   ]);
 }
 
@@ -974,6 +1081,7 @@ export function jobFirefight(sim, p) {
   });
   if (!r) return null;
   const x = world.tx(r.end), y = world.ty(r.end);
+  const wellNear = world.buildingsOf('well').some((b) => b.built && cheb(b.x, b.y, x, y) <= 12);
   let fireTile = -1;
   for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
     if (!world.inBounds(x + dx, y + dy)) continue;
@@ -987,7 +1095,7 @@ export function jobFirefight(sim, p) {
     {
       k: 'work',
       onTick: () => {
-        world.fire[fireTile] -= 0.02 * (1 + p.skills.construction * 0.03);
+        world.fire[fireTile] -= 0.02 * (1 + p.skills.construction * 0.03) * (wellNear ? 2 : 1);
         if (world.fire[fireTile] <= 0) {
           world.fire[fireTile] = 0;
           return DONE;

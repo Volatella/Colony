@@ -50,6 +50,7 @@ export function serialize(sim) {
     storyteller: clone(sim.storyteller),
     society: clone(sim.society),
     factions: clone(sim.factions),
+    tech: clone(sim.tech),
     lastRaidFrom: sim.lastRaidFrom ?? null,
     chronicle: sim.chronicle.slice(-400),
     farmTiles: [...sim.farmTiles],
@@ -98,6 +99,7 @@ export function restoreInto(sim, json) {
   sim.storyteller = d.storyteller;
   if (d.society) sim.society = d.society;
   if (d.factions) sim.factions = d.factions;
+  if (d.tech) sim.tech = d.tech;
   sim.lastRaidFrom = d.lastRaidFrom ?? undefined;
   sim.chronicle = d.chronicle;
   sim.farmTiles = new Set(d.farmTiles);
@@ -129,7 +131,7 @@ export function restoreInto(sim, json) {
   w.allDirty = true;
   w.dirty = new Set();
   w.pawns = s.pawns.map((p) => {
-    const q = { ...p, gear: { tool: false, weapon: false, bow: false, ...p.gear }, job: null, path: null, asleep: false, moveT: 1, px: p.x, py: p.y, waitUntil: 0, carriedBy: null };
+    const q = { ...p, gear: { tool: false, weapon: false, bow: false, coat: false, ...p.gear }, job: null, path: null, asleep: false, moveT: 1, px: p.x, py: p.y, waitUntil: 0, carriedBy: null };
     if (q.carry && !q.carry.stolen && q.faction === 'colony' && !q.dead) {
       w.inventory[q.carry.type] = (w.inventory[q.carry.type] ?? 0) + q.carry.qty;
       q.carry = null;

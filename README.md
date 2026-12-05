@@ -49,9 +49,13 @@ browsers block ES modules on `file://`.)
   treated. Envoys bring gifts or demand tribute, alliances send warriors to your aid, and
   raids are led by warlords. Settlers build watchtowers and barricades, craft bows, take
   prisoners and win them over. Raiders may carry off the fallen, who can be ransomed.
-- **38 Director powers** across Grace, Nature, Wrath and Fate — from Blessing, Manna and
+- **Technology**: settlers study at a Study through the Stone, Bronze and Iron Ages: hearths,
+  fur parkas, fishing, hardy cabbages, bread, wells, taverns, smithies, iron, medicine, stone
+  houses and crop rotation. The colony picks its own research, and you can guide its minds
+  from the Tech tab.
+- **40 Director powers** across Grace, Nature, Wrath and Fate — from Blessing, Manna and
   Resurrection to Meteor, Plague, Earthquake and Raiders, to Kindle Love, Sow Discord and Madness — and the
-  diplomatic Peace Treaty, Call to Arms, Sow Enmity and Turn Coat.
+  diplomatic Peace Treaty, Call to Arms, Sow Enmity and Turn Coat, and Revelation and Dark Age for knowledge.
 - **Storytellers** (None, Gentle Muse, Balanced Fate, Cruel Ruin) that send events on their
   own, so the colony has a story even while you only watch. A sandbox mode gives unlimited Favor.
 

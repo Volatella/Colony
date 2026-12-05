@@ -5,7 +5,7 @@ import { hasTrait } from './pawn.js';
 import {
   makeJob, hereOf, cheb, nearestBuilding, nearestStorage, randomNearbyTile, RUNNING, DONE, FAIL,
   jobEat, jobSleep, jobChop, jobMine, jobSow, jobHarvest, jobForage, jobHaul, jobConstruct, jobCook, jobCraft,
-  jobEquip, jobHunt, jobTend, jobRescue, jobBury, jobPray, jobRelax, jobWander, jobFirefight, jobFight, jobFlee, jobFeed, jobComfort,
+  jobEquip, jobBake, jobResearch, jobFish, jobHunt, jobTend, jobRescue, jobBury, jobPray, jobRelax, jobWander, jobFirefight, jobFight, jobFlee, jobFeed, jobComfort,
 } from './jobs.js';
 import { an } from './text.js';
 import { carryOffCaptive, wardenTalk, prisoners } from './factions.js';
@@ -55,12 +55,15 @@ const WORK = [
   { key: 'build', pri: 11, skill: 'construction', when: (s) => s.colony.sites > 0, fn: jobConstruct },
   { key: 'bury', pri: 10, skill: 'construction', when: (s) => s.colony.corpses > 0, fn: jobBury, honour: true },
   { key: 'cook', pri: 9, skill: 'cooking', when: (s) => s.colony.wantMeals, fn: jobCook },
+  { key: 'bake', pri: 9, skill: 'cooking', when: (s) => s.colony.wantBread, fn: jobBake },
+  { key: 'fish', pri: 6, skill: 'farming', when: (s, p) => s.colony.wantFish && !p.child, fn: jobFish },
+  { key: 'research', pri: 6, skill: 'social', when: (s, p) => s.colony.research && !p.child, fn: jobResearch },
   { key: 'hunt', pri: 8, skill: 'combat', when: (s, p) => s.colony.wantHunt && !p.child && p.skills.combat >= 2 && !hasCommandment(s, 'noMeat'), fn: jobHunt },
   { key: 'sow', pri: 8, skill: 'farming', when: (s) => s.colony.unsown > 0 && s.env.growing, fn: jobSow },
   { key: 'chop', pri: 7, skill: 'construction', when: (s) => s.colony.wantWood || s.world.marks.size > 0, fn: jobChop },
   { key: 'mine', pri: 6, skill: 'mining', when: (s) => s.colony.wantStone || s.colony.wantIron, fn: (s, p) => jobMine(s, p, s.colony.wantIron && !s.colony.wantStone) },
   { key: 'craft', pri: 6, skill: 'crafting', when: (s) => !!s.colony.craftWant, fn: jobCraft },
-  { key: 'equip', pri: 6, skill: null, when: (s, p) => (!p.gear.tool && s.world.inventory.tools > 0) || (!p.gear.weapon && s.world.inventory.weapons > 0) || (!p.gear.bow && s.world.inventory.bows > 0 && p.skills.combat >= 3), fn: jobEquip },
+  { key: 'equip', pri: 6, skill: null, when: (s, p) => (!p.gear.tool && s.world.inventory.tools > 0) || (!p.gear.weapon && s.world.inventory.weapons > 0) || (!p.gear.bow && s.world.inventory.bows > 0 && p.skills.combat >= 3) || (!p.gear.coat && s.world.inventory.parkas > 0), fn: jobEquip },
   { key: 'warden', pri: 7, skill: 'social', when: (s, p) => s.colony.prisoners > 0 && !p.child, fn: jobWarden },
   { key: 'forage', pri: 5, skill: 'farming', when: (s) => s.colony.wantFood, fn: jobForage },
   { key: 'haul', pri: 4, skill: null, when: (s) => s.world.items.size > 0, fn: jobHaul },
@@ -94,6 +97,11 @@ export function chooseColonistJob(sim, p) {
     const j = jobEat(sim, p);
     if (j) return j;
   }
+  // in the cold, a parka waiting in the stores is worth fetching at once
+  if (!p.gear.coat && world.inventory.parkas > 0 && (sim.env.temperature < 8 || sim.season === 3)) {
+    const j = jobEquip(sim, p);
+    if (j) return j;
+  }
   if (p.needs.warmth < 0.4) {
     const j = jobComfort(sim, p);
     if (j) return j;
@@ -101,7 +109,7 @@ export function chooseColonistJob(sim, p) {
   if (p.needs.rest < 0.12 || (isNight(sim, p) && p.needs.rest < 0.8) || (p.hp < 45 && p.needs.rest < 0.9)) {
     return jobSleep(sim, p);
   }
-  if (p.needs.food < 0.5 && world.inventory.meal > 0) {
+  if (p.needs.food < 0.5 && (world.inventory.meal > 0 || world.inventory.bread > 0)) {
     const j = jobEat(sim, p);
     if (j) return j;
   }

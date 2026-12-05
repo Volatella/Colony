@@ -46,7 +46,7 @@ main { display: flex; height: calc(100% - 44px); }
 #view.targeting { cursor: crosshair; }
 #side { width: 330px; background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; }
 .tabs { display: flex; gap: 4px; padding: 6px; border-bottom: 1px solid var(--line); }
-.tabs button { flex: 1; }
+.tabs button { flex: 1; padding: 4px 2px; font-size: 12px; }
 .tab { display: none; overflow-y: auto; padding: 10px; flex: 1; }
 .tab.active { display: block; }
 
@@ -165,3 +165,11 @@ h4 { margin: 12px 0 4px; font-size: 11px; color: var(--muted); text-transform: u
 .fstat.hostile { color: #ff9a8a; background: #3a1818; }
 .fstat.friendly { color: #a8e0b0; background: #1c3020; }
 .fstat.allied { color: #fff0c8; background: #3a3220; }
+.tech { display: flex; gap: 8px; padding: 6px; border: 1px solid var(--line); border-radius: 6px; margin-bottom: 4px; }
+.tech[data-action] { cursor: pointer; }
+.tech[data-action]:hover { border-color: #6a7cb0; }
+.tech.known { opacity: 0.55; }
+.tech.locked { opacity: 0.35; }
+.tech.cur { border-color: var(--fate); background: #1e1d33; }
+.tech .ticon { font-size: 18px; width: 22px; text-align: center; color: var(--fate); }
+.tech .tbody { flex: 1; }

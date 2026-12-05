@@ -23,7 +23,7 @@ export function attack(sim, a, d, dist) {
   if (!rng.chance(hit)) return false;
   let dmg = sp.damage * rng.range(0.7, 1.3) * (1 + skill * 0.035);
   if (bow) dmg = 8 * rng.range(0.7, 1.3) * (1 + skill * 0.045);
-  else if (a.gear?.weapon) dmg *= 1.6;
+  else if (a.gear?.weapon) dmg *= a.faction === 'colony' && sim.tech?.known.includes('iron') ? 1.9 : 1.6;
   if (!ranged && inCover(sim, d) && d.faction === 'colony') dmg *= 0.85;
   // settlers fight harder on home ground
   if (a.faction === 'colony') dmg *= 1.15;

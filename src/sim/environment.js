@@ -128,16 +128,21 @@ function growPlants(sim) {
   const temp = env.temperature;
   const rain = WEATHER[env.weather].rain;
   const fertile = hasCondition(sim, 'fertile') ? 2 : 1;
-  const drought = hasCondition(sim, 'drought') ? 0.3 : 1;
+  const droughtOn = hasCondition(sim, 'drought');
   const blight = hasCondition(sim, 'blight');
   let tempF = temp < 3 ? 0 : temp < 10 ? (temp - 3) / 7 : temp > 36 ? 0.4 : 1;
+  // hardy crops grow in the cold and survive all but the hardest frost
+  const hardyF = temp < -4 ? 0 : temp < 6 ? (temp + 4) / 10 : temp > 36 ? 0.4 : 1;
   const frost = temp < -2;
+  const hardFrost = temp < -12;
+  const wells = sim.world.buildingsOf('well').some((b) => b.built);
   let frostKilled = 0;
   for (const i of sim.farmTiles) {
     if (world.plant[i] !== P.CROP) continue;
     const crop = CROPS[CROP_IDS[world.farm[i]]];
     if (!crop) continue;
-    if (frost && world.growth[i] < 1) {
+    const hardy = !!crop.hardy;
+    if ((hardy ? hardFrost : frost) && world.growth[i] < 1) {
       world.setPlant(i, P.NONE);
       frostKilled++;
       continue;
@@ -149,7 +154,8 @@ function growPlants(sim) {
     if (world.growth[i] >= 1) continue;
     const fert = TERRAIN[world.terrain[i]].fert || 0.3;
     const bless = world.blessed.has(i) ? 1.6 : 1;
-    world.growth[i] = Math.min(1, world.growth[i] + (10 * fert * tempF * (1 + rain * 0.25) * fertile * drought * bless) / (crop.days * TICKS_PER_DAY));
+    const drought = droughtOn ? (wells ? 0.75 : 0.3) : 1;
+    world.growth[i] = Math.min(1, world.growth[i] + (10 * fert * (hardy ? hardyF : tempF) * (1 + rain * 0.25) * fertile * drought * bless) / (crop.days * TICKS_PER_DAY));
   }
   if (frostKilled > 3 && sim.tick - (sim.lastFrostLog ?? -1e9) > TICKS_PER_DAY) {
     sim.lastFrostLog = sim.tick;
@@ -310,7 +316,7 @@ export function dailySpoilage(sim) {
   const heat = temp > 28 ? 1.6 : 1;
   for (const k in world.inventory) {
     if (!ITEMS[k].perish || world.inventory[k] <= 0) continue;
-    const rate = (k === 'meal' ? 0.05 : 0.03) * heat * (preserve ? 0.35 : 1);
+    const rate = (k === 'meal' ? 0.05 : ITEMS[k].keeps ? 0.012 : 0.03) * heat * (preserve ? 0.35 : 1);
     world.inventory[k] -= Math.floor(world.inventory[k] * rate + (sim.rng.chance(world.inventory[k] * rate % 1) ? 1 : 0));
     world.inventory[k] = Math.max(0, world.inventory[k]);
   }

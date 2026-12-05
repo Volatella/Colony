@@ -89,13 +89,13 @@ export function colonyStrength(sim) {
   return s;
 }
 
-const VALUE = { wood: 1, stone: 1, iron: 3, berries: 0.6, grain: 0.7, meat: 0.8, meal: 2, herbs: 4, tools: 18, weapons: 14, bows: 10 };
+const VALUE = { wood: 1, stone: 1, iron: 3, berries: 0.6, grain: 0.7, meat: 0.8, meal: 2, herbs: 4, tools: 18, weapons: 14, bows: 10, hides: 2, parkas: 12, fish: 0.6, cabbage: 0.6, bread: 1.6 };
 
 /** Take goods worth `value` from the stores, richest first. Returns false (and takes nothing) if it can't. */
 function payGoods(sim, value, keepFood = true) {
   const inv = sim.world.inventory;
   const c = sim.colony;
-  const keep = { meal: keepFood ? c.pop * 3 : 0, grain: keepFood ? c.pop * 3 : 0, berries: 0, meat: 0 };
+  const keep = { meal: keepFood ? c.pop * 3 : 0, bread: keepFood ? c.pop * 3 : 0, grain: keepFood ? c.pop * 3 : 0, berries: 0, meat: 0, fish: 0, cabbage: 0 };
   let total = 0;
   for (const k in VALUE) total += Math.max(0, (inv[k] ?? 0) - (keep[k] ?? 0)) * VALUE[k];
   if (total < value) return false;

@@ -57,8 +57,8 @@ browsers block ES modules on `file://`.)
   fur parkas, fishing, hardy cabbages, bread, wells, taverns, smithies, iron, medicine, stone
   houses and crop rotation. The colony picks its own research, and you can guide its minds
   from the Tech tab.
-- **Four lands** to settle: temperate forest, boreal tundra, arid steppe and fen. Each has its
-  own climate, wildlife and dangers.
+- **Five lands** to settle: temperate forest, boreal tundra, arid steppe, fen and sea coast.
+  Each has its own climate, wildlife and dangers.
 - **Catastrophes**: floods that drown fields and leave rich silt, tornadoes, ash winters from
   distant eruptions, plague rats in the stores and locust swarms. Herds of deer and boar breed,
   migrate and can be hunted out, and wolves follow them.
@@ -70,7 +70,7 @@ browsers block ES modules on `file://`.)
   expand your Favor, and devout settlers raise temples and, in time, a Great Temple.
 - **Scenarios and achievements**: play freely, or take on The Shepherd (twenty settlers in the
   Iron Age), Ascension (a Great Temple and fervent faith), The Adversary (ruin them without
-  striking anyone down) or Exodus (three winters in the frozen north). Twenty-one achievements
+  striking anyone down) or Exodus (three winters in the frozen north). Twenty-four achievements
   carry over between games.
 - **Husbandry and trade**: settlers tame wild goats and wolves. Penned goats and chickens give
   milk and eggs, breed in summer and need fodder in winter, and a tamed wolf becomes a guard
@@ -81,15 +81,21 @@ browsers block ES modules on `file://`.)
   down the generations. A renowned settler's spear or cloak becomes a named heirloom for
   their children. The Chronicle's History page tells each year as a story that you can
   export, and a crowded colony may split to found a daughter village.
+- **Seas and rivers**: with Boatbuilding, settlers raise a dock on open water and build fishing
+  boats. They sail to the deep fishing grounds, where the catch is far richer but the shoals thin
+  when fished hard. Trade barges tie up at the dock, and with Navigation a lighthouse warns the
+  boats of squalls and boats carry the market's goods to distant neighbours. Squalls can capsize
+  a boat and leave its crew swimming for shore. On the coast, raiders come by longboat, and the
+  Leviathan rises from the deep to hunt the boats.
 - **Sound and seasons**: procedural audio with no asset files (wind, rain, birdsong, crickets,
   and cues for births, deaths, raids and every power). Trees blossom, turn gold and lose their
   leaves, chimneys smoke on cold evenings and buildings rise from scaffolding.
 - **Gentle onboarding**: hint cards appear the first time each system matters, and a help
   overlay (<kbd>?</kbd>) explains the controls.
-- **48 Director powers** across Grace, Nature, Wrath and Fate — from Blessing, Manna and
+- **51 Director powers** across Grace, Nature, Wrath and Fate — from Blessing, Manna and
   Resurrection to Meteor, Plague, Earthquake and Raiders, to Kindle Love, Sow Discord and Madness — and the
   diplomatic Peace Treaty, Call to Arms, Sow Enmity and Turn Coat, Revelation and Dark Age for knowledge, and Flood, Tornado, Eruption, Plague
-  Rats, Locust Swarm, Summon Beast and Unearth Ruin.
+  Rats, Locust Swarm, Summon Beast and Unearth Ruin, and Squall, Calm the Waters and Leviathan at sea.
 - **Storytellers** (None, Gentle Muse, Balanced Fate, Cruel Ruin) that send events on their
   own, so the colony has a story even while you only watch. A sandbox mode gives unlimited Favor.
 

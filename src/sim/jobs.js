@@ -1,13 +1,14 @@
 // Jobs are short scripts of "toils" (goto, work, act, attack) that a creature runs in order.
 import { BUILDINGS, ITEMS, RAW_FOOD, P, T, CROPS, TICKS_PER_HOUR, SPECIES, BIOMES } from './defs.js';
 import { hasCommandment, breakCommandment } from './society.js';
-import { findPath, isAdjacent } from './path.js';
+import { findPath, isAdjacent, afloat } from './path.js';
 import { CROP_IDS } from './world.js';
 import { addThought, workSpeed, gainSkill, hasTrait, changeOpinion, traitVal } from './pawn.js';
 import { attack } from './combat.js';
 import { makePrisoner } from './factions.js';
 import { knows, addResearch, ensureProject, researchRate } from './tech.js';
 import { an } from './text.js';
+import { jobSeaFish } from './seas.js';
 
 export const RUNNING = 0, DONE = 1, FAIL = 2;
 
@@ -46,7 +47,7 @@ const TOILS = {
     if (arrived && (!p.path || !p.path.length)) return DONE;
     if (!t.pathed || (!p.path && !arrived)) {
       if (t.pathed && ++t.repaths > 4) return FAIL;
-      const r = findPath(world, at, { goal: tile, adjacent: !!t.adj, maxNodes: t.maxNodes ?? 9000, avoid: sim.avoidFn });
+      const r = findPath(world, at, { goal: tile, adjacent: !!t.adj, maxNodes: t.maxNodes ?? 9000, avoid: sim.avoidFn, water: afloat(p) });
       if (!r) return FAIL;
       p.path = r.path;
       t.pathed = true;
@@ -67,7 +68,7 @@ const TOILS = {
     t.ticks = (t.ticks ?? 0) + 1;
     if (t.ticks > (t.timeout ?? 2000)) return FAIL;
     if (!p.path || !p.path.length || t.ticks % 20 === 0) {
-      const r = findPath(sim.world, hereOf(sim.world, p), { goal: sim.world.idx(target.x, target.y), adjacent: true, maxNodes: 6000 });
+      const r = findPath(sim.world, hereOf(sim.world, p), { goal: sim.world.idx(target.x, target.y), adjacent: true, maxNodes: 6000, water: afloat(p) });
       if (!r) return FAIL;
       p.path = r.path;
     }
@@ -104,7 +105,11 @@ const TOILS = {
     const d = cheb(p.x, p.y, target.x, target.y);
     if (d > range) {
       if (!p.path || !p.path.length || t.ticks % 15 === 0) {
-        const r = findPath(world, hereOf(world, p), { goal: world.idx(target.x, target.y), adjacent: true, maxNodes: p.kind === 'animal' ? 2000 : 5000 });
+        let r = findPath(world, hereOf(world, p), { goal: world.idx(target.x, target.y), adjacent: true, maxNodes: p.kind === 'animal' ? 2000 : 5000, water: afloat(p) });
+        // a foe out on the water is fought from the shore, from anywhere within reach
+        if (!r && range > 1 && afloat(target) && !afloat(p)) {
+          r = findPath(world, hereOf(world, p), { match: (i) => cheb(world.tx(i), world.ty(i), target.x, target.y) <= range, maxNodes: 3000 });
+        }
         if (!r) return FAIL;
         p.path = r.path;
       }
@@ -381,6 +386,9 @@ export function jobMine(sim, p, wantIron) {
     if (wantIron ? t !== T.ORE : t !== T.ROCK && t !== T.ORE) return false;
     return !world.isReserved('mine:' + j, p.id) && cheb(world.tx(j), world.ty(j), c.x, c.y) < 45;
   };
+  // a search that found nothing is not repeated for an hour
+  const memo = wantIron ? 'ironMiss' : 'stoneMiss';
+  if ((sim.colony[memo] ?? 0) > sim.tick) return null;
   const r = findPath(world, hereOf(world, p), {
     match: (i) => {
       const x = world.tx(i), y = world.ty(i);
@@ -392,7 +400,10 @@ export function jobMine(sim, p, wantIron) {
     },
     maxNodes: 9000,
   });
-  if (!r) return null;
+  if (!r) {
+    sim.colony[memo] = sim.tick + 60;
+    return null;
+  }
   const x = world.tx(r.end), y = world.ty(r.end);
   let rock = -1;
   for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
@@ -1018,9 +1029,11 @@ export function jobResearch(sim, p) {
   ]);
 }
 
-/** Fish from the shore. */
+/** Fish from a boat on the grounds if one is free, otherwise from the shore. */
 export function jobFish(sim, p) {
   const { world } = sim;
+  const sea = jobSeaFish(sim, p);
+  if (sea) return sea;
   const r = findPath(world, hereOf(world, p), {
     match: (i) => {
       if (world.terrain[i] <= T.WATER || world.isReserved('fish:' + i, p.id)) return false;

@@ -2,6 +2,7 @@
 // Ambience follows the weather, the hour and the season; stingers mark births, deaths, raids
 // and the Director's own deeds. Nothing plays until the player has interacted with the page.
 import { WEATHER } from '../sim/environment.js';
+import { BIOMES } from '../sim/defs.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -109,12 +110,23 @@ export class SoundEngine {
     const rain = w.snow ? w.rain * 0.15 : w.rain;
     this.layers.rainGain.gain.setTargetAtTime(rain * 0.22 * quiet, t, 1.5);
     this.layers.droneGain.gain.setTargetAtTime((night ? 0.05 : 0.02) * quiet, t, 3);
+    // the surf on a coast (or wherever the boats are), heavier in a squall
+    const coastal = !!BIOMES[sim.options.biome]?.sea || !!sim.seas?.boats?.length;
+    if (coastal && !paused) {
+      this.nextSurf = (this.nextSurf ?? 2) - dt;
+      if (this.nextSurf <= 0) {
+        const squall = !!sim.seas?.squall;
+        this.nextSurf = (squall ? 2 : 3.5) + Math.random() * 3;
+        this.surf(squall ? 1.7 : 1);
+      }
+    }
     // birdsong by day in the warm seasons, crickets on summer and autumn nights
     if (paused || w.rain > 0.5) return;
     this.nextChirp -= dt;
     if (this.nextChirp > 0) return;
     this.nextChirp = 0.6 + Math.random() * 2.5;
-    if (!night && sim.season < 3 && hour > 5 && hour < 19 && Math.random() < 0.6) this.bird();
+    if (!night && coastal && hour > 5 && hour < 20 && Math.random() < 0.25) this.gull();
+    else if (!night && sim.season < 3 && hour > 5 && hour < 19 && Math.random() < 0.6) this.bird();
     else if (night && (sim.season === 1 || sim.season === 2) && Math.random() < 0.8) this.cricket();
   }
 
@@ -161,6 +173,17 @@ export class SoundEngine {
     const base = 2200 + Math.random() * 1600;
     const n = 2 + ((Math.random() * 3) | 0);
     for (let i = 0; i < n; i++) this.tone(base * (1 + Math.random() * 0.2), 0.08, { type: 'sine', gain: 0.035, glide: 1.3 + Math.random() * 0.3, delay: i * 0.11 });
+  }
+
+  /** A wave breaking and washing back. */
+  surf(strength = 1) {
+    this.burst(2.2, { freq: 500, q: 0.4, gain: 0.12 * strength, type: 'lowpass', sweep: 2.2 });
+    this.burst(1.6, { freq: 1400, q: 0.5, gain: 0.05 * strength, type: 'lowpass', sweep: 0.4, delay: 1.1 });
+  }
+
+  gull() {
+    const base = 1300 + Math.random() * 400;
+    for (let i = 0; i < 2 + ((Math.random() * 2) | 0); i++) this.tone(base, 0.22, { type: 'triangle', gain: 0.03, glide: 0.7, delay: i * 0.28 });
   }
 
   cricket() {
@@ -234,7 +257,7 @@ export class SoundEngine {
     else if (e.kind === 'death') this.stinger('death');
     else if (e.kind === 'birth') this.stinger('birth');
     else if (/^Raiders!|warband|is now hostile|carried off/.test(text)) this.stinger('raid');
-    else if (/waters rise|tornado touches|mountain splits|locust swarm|plague rats|has come, and it is hungry|awakens/.test(text)) this.stinger('catastrophe');
+    else if (/waters rise|tornado touches|mountain splits|locust swarm|plague rats|has come, and it is hungry|awakens|squall blows in|Leviathan has woken|capsizes/.test(text)) this.stinger('catastrophe');
     else if (/married|wandered in|ancient relic|has been slain|^Faith milestone/.test(text)) this.stinger('good');
   }
 }

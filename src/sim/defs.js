@@ -160,6 +160,14 @@ export const BUILDINGS = {
     name: 'Market Stall', w: 3, h: 2, cost: { wood: 40, stone: 10 }, work: 420, flammable: true, tech: 'trade', light: 2,
     color: '#8a6a42', roof: '#b04a3a', desc: 'Every few days the colony sells its surplus to a neighbour for silver, and buys what it lacks. Caravans pay better here.',
   },
+  dock: {
+    name: 'Dock', w: 2, h: 2, cost: { wood: 30 }, work: 320, dock: true, flammable: true, tech: 'boats',
+    color: '#7a5a38', desc: 'A timber pier on open water. Fishing boats are built and moored here, and trade barges tie up alongside.',
+  },
+  lighthouse: {
+    name: 'Lighthouse', w: 2, h: 2, cost: { stone: 50, wood: 15 }, work: 700, flammable: false, tech: 'navigation', light: 9,
+    color: '#d8d0c0', roof: '#b03a2a', desc: 'Its beacon warns the boats of squalls in time to run for harbour, and guides voyages home.',
+  },
   grave: {
     name: 'Grave', w: 1, h: 1, cost: {}, work: 50, flammable: false, color: '#5a5048', desc: 'Here lies a settler.',
   },
@@ -217,6 +225,10 @@ export const SPECIES = {
     name: 'Ash Wyrm', hp: 400, speed: 0.95, damage: 20, meat: 40, hides: 14, color: '#5a2a2a', mythic: true, retaliates: true, burns: true,
     desc: 'A serpent of cinders that crawled out of the mountain\'s heart. Grass smoulders where it passes.',
   },
+  leviathan: {
+    name: 'Leviathan', hp: 360, speed: 1.1, damage: 18, meat: 60, hides: 6, color: '#2a4a5a', mythic: true, retaliates: true, swims: true,
+    desc: 'A grey-backed thing of the deep, longer than any boat. It rises beneath fishermen and drags them down.',
+  },
 };
 SPECIES.deer.hides = 2;
 SPECIES.boar.hides = 2;
@@ -231,26 +243,32 @@ SPECIES.boar.hides = 2;
  */
 export const BIOMES = {
   temperate: {
-    name: 'Temperate forest', icon: '♣', temp: [0, 0, 0, 0], rain: 1, elev: 0, moist: 0, trees: 1, fish: 1,
+    name: 'Temperate forest', icon: '♣', temp: [0, 0, 0, 0], rain: 1, elev: 0, moist: 0, trees: 1, fish: 1, squall: 0.3,
     animals: { deer: 1, boar: 1, wolf: 1, goat: 0.7 }, drought: 1, flood: 1, tornado: 1, locusts: 1, disease: 1, start: {},
     desc: 'Mild summers, snowy winters, deep woods and good soil. The land is forgiving.',
   },
   tundra: {
-    name: 'Boreal tundra', icon: '❄', temp: [-7, -5, -8, -10], rain: 0.8, elev: 0.02, moist: -0.02, trees: 0.5, fish: 1.7,
+    name: 'Boreal tundra', icon: '❄', temp: [-7, -5, -8, -10], rain: 0.8, elev: 0.02, moist: -0.02, trees: 0.5, fish: 1.7, squall: 0.4,
     animals: { deer: 1.3, boar: 0.3, wolf: 1.5, goat: 0.6 }, drought: 0.2, flood: 0.5, tornado: 0.2, locusts: 0, disease: 0.6,
     start: { meat: 30, hides: 8, parkas: 5 },
     desc: 'A short, cool summer and a long, killing winter. Rich in fish and game, poor in timber. Hearths and fur are life.',
   },
   arid: {
-    name: 'Arid steppe', icon: '☼', temp: [5, 9, 6, 7], rain: 0.35, elev: 0, moist: -0.16, trees: 0.35, fish: 0.6,
+    name: 'Arid steppe', icon: '☼', temp: [5, 9, 6, 7], rain: 0.35, elev: 0, moist: -0.16, trees: 0.35, fish: 0.6, squall: 0.1,
     animals: { deer: 0.8, boar: 1.2, wolf: 0.7, goat: 1.5 }, drought: 2.2, flood: 0.6, tornado: 2, locusts: 2, disease: 0.8,
     start: { grain: 20 }, startTech: ['cabbage'],
     desc: 'Hot, dry and open. Winters are gentle, but droughts, dust devils and locusts haunt every harvest.',
   },
   marsh: {
-    name: 'Fen and marsh', icon: '≋', temp: [1, -1, 1, 2], rain: 1.6, elev: -0.025, moist: 0.12, trees: 1.1, fish: 1.6,
+    name: 'Fen and marsh', icon: '≋', temp: [1, -1, 1, 2], rain: 1.6, elev: -0.025, moist: 0.12, trees: 1.1, fish: 1.6, squall: 0.3,
     animals: { deer: 0.9, boar: 1.3, wolf: 0.8, goat: 0.3 }, drought: 0.3, flood: 1.8, tornado: 0.5, locusts: 0.5, disease: 1.4, start: { herbs: 6 },
     desc: 'Wet, green and teeming. Fish are plentiful and crops never thirst, but floods and fevers come often.',
+  },
+  coast: {
+    name: 'Sea coast', icon: '⚓', temp: [1, -1, 2, 5], rain: 1.2, elev: 0, moist: 0.03, trees: 0.85, fish: 1.5, squall: 1.2, sea: true,
+    animals: { deer: 0.9, boar: 0.9, wolf: 0.8, goat: 0.8 }, drought: 0.6, flood: 1, tornado: 0.6, locusts: 0.6, disease: 1,
+    start: { fish: 15 }, startTech: ['fishing'],
+    desc: 'Salt wind, a long beach and the open sea. Fish are plentiful and winters mild, but squalls blow in off the water and raiders come by boat.',
   },
 };
 

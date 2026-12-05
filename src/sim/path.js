@@ -1,5 +1,14 @@
 // Grid pathfinding: A* toward a tile, or Dijkstra toward the nearest tile matching a predicate.
 import { DIRS8 } from './world.js';
+import { SPECIES } from './defs.js';
+
+/** Creatures that travel by water: settlers aboard a boat, and sea beasts. */
+export function afloat(p) {
+  return p.boat != null || !!SPECIES[p.species]?.swims;
+}
+
+// shallow (1) and deep (0) water are the sailor's road
+const waterPass = (world, i) => world.terrain[i] <= 1;
 
 class Heap {
   constructor() {
@@ -69,7 +78,7 @@ export function isAdjacent(world, a, b) {
  * Find a path.
  * opts.goal: target tile index (A*). opts.adjacent: accept stopping next to goal.
  * opts.match(i): predicate for nearest-match search (Dijkstra). opts.maxNodes: search budget.
- * opts.avoid(i): extra cost for a tile (e.g. fire).
+ * opts.avoid(i): extra cost for a tile (e.g. fire). opts.water: travel over water only (boats, sea beasts).
  * Returns { path: [tiles excluding start], end } or null.
  */
 export function findPath(world, start, opts) {
@@ -92,7 +101,9 @@ export function findPath(world, start, opts) {
     return false;
   };
   // snow makes every step dearer; scale the estimate so deep snow doesn't exhaust the search budget
-  const hw = 1 + (world.snowLevel > 0.3 ? world.snowLevel * 0.6 : 0);
+  const water = !!opts.water;
+  const pass = water ? (i) => waterPass(world, i) : (i) => world.passable(i);
+  const hw = water ? 1 : 1 + (world.snowLevel > 0.3 ? world.snowLevel * 0.6 : 0);
   const h = (i) => {
     if (goal < 0) return 0;
     const dx = Math.abs((i % w) - gx), dy = Math.abs(((i / w) | 0) - gy);
@@ -125,9 +136,9 @@ export function findPath(world, start, opts) {
       const nx = cx + dx, ny = cy + dy;
       if (nx < 0 || ny < 0 || nx >= w || ny >= world.h) continue;
       const ni = ny * w + nx;
-      if (!world.passable(ni) || closed[ni] === gen) continue;
-      if (dx && dy && (!world.passable(cy * w + nx) || !world.passable(ny * w + cx))) continue;
-      let step = world.moveCost(ni) * (dx && dy ? 1.41 : 1);
+      if (!pass(ni) || closed[ni] === gen) continue;
+      if (dx && dy && (!pass(cy * w + nx) || !pass(ny * w + cx))) continue;
+      let step = (water ? 1 : world.moveCost(ni)) * (dx && dy ? 1.41 : 1);
       if (opts.avoid) step += opts.avoid(ni);
       const ng = g[cur] + step;
       if (stamp[ni] !== gen || ng < g[ni]) {

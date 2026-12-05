@@ -11,6 +11,7 @@ import { an } from './text.js';
 import { carryOffCaptive, wardenTalk, prisoners } from './factions.js';
 import { jobExplore } from './wilds.js';
 import { jobTame, jobProduce, jobWeave, jobIrrigate, tameAnimalJob } from './husbandry.js';
+import { jobBuildBoat } from './seas.js';
 import { tornadoNear, ratsFeed } from './catastrophes.js';
 import { gatheringCalls, jobAttend, isRestDay, hasCommandment, wantsToDesecrate, jobDesecrate } from './society.js';
 
@@ -62,7 +63,8 @@ const WORK = [
   { key: 'bury', pri: 10, skill: 'construction', when: (s) => s.colony.corpses > 0, fn: jobBury, honour: true },
   { key: 'cook', pri: 9, skill: 'cooking', when: (s) => s.colony.wantMeals, fn: jobCook },
   { key: 'bake', pri: 9, skill: 'cooking', when: (s) => s.colony.wantBread, fn: jobBake },
-  { key: 'fish', pri: 6, skill: 'farming', when: (s, p) => s.colony.wantFish && !p.child, fn: jobFish },
+  // the harbour's work: building boats at the dock, then fishing from them (or from the shore)
+  { key: 'fish', pri: 6, skill: 'farming', when: (s, p) => (s.colony.wantFish || s.colony.wantBoat) && !p.child, fn: (s, p) => (s.colony.wantBoat && jobBuildBoat(s, p)) || (s.colony.wantFish ? jobFish(s, p) : null) },
   { key: 'research', pri: 6, skill: 'social', when: (s, p) => s.colony.research && !p.child, fn: jobResearch },
   { key: 'hunt', pri: 8, skill: 'combat', when: (s, p) => s.colony.wantHunt && !p.child && p.skills.combat >= 2 && !hasCommandment(s, 'noMeat'), fn: jobHunt },
   { key: 'sow', pri: 8, skill: 'farming', when: (s) => s.colony.unsown > 0 && s.env.growing, fn: jobSow },

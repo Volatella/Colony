@@ -11,6 +11,7 @@ import { startFlood, startTornado, startEruption, startRats, startLocusts } from
 import { spawnBeast, raiseRuin } from './wilds.js';
 import { lockReason, gainDomain } from './director.js';
 import { startExodus, generationTitle } from './legacy.js';
+import { startSquall, spawnLeviathan, MAX_FISH } from './seas.js';
 
 export const CATEGORIES = [
   { id: 'grace', name: 'Grace', desc: 'Gifts and mercies' },
@@ -250,6 +251,32 @@ export const POWERS = [
     },
   },
   {
+    id: 'calmwaters', name: 'Calm the Waters', icon: '◠', cat: 'nature', cost: 15, target: 'none', kind: 'miracle',
+    desc: 'Smooth the sea and the rivers. A squall dies away at once, and the shoals return to the fishing grounds.',
+    apply(sim) {
+      const { world } = sim;
+      if (!sim.seas.deep) return 'There is no open water to calm.';
+      const raging = !!sim.seas.squall;
+      if (raging) {
+        sim.seas.squall = null;
+        setWeather(sim, 'clear', 8);
+      }
+      for (let i = 0; i < world.fish.length; i++) if (world.terrain[i] === T.DEEP) world.fish[i] = Math.min(MAX_FISH, world.fish[i] + 30);
+      sim.log(raging ? 'At a word the squall falls still. The water lies flat as glass, and the fish rise.' : 'The water lies flat as glass, and fish rise thick in the shallows of the deep.', 'divine');
+      witness(sim, 0, 0, Infinity, 'miracle', raging ? 1 : 0.5);
+    },
+  },
+  {
+    id: 'squall', name: 'Squall', icon: '≈', cat: 'nature', cost: 22, target: 'none', kind: 'wrath',
+    desc: 'Whip the open water into a fury. Boats caught out may capsize, the docks are battered and the shoals scatter.',
+    apply(sim) {
+      if (sim.seas.squall) return 'A squall already rages.';
+      const err = startSquall(sim);
+      if (err) return err;
+      witness(sim, 0, 0, Infinity, 'wrath', 0.5);
+    },
+  },
+  {
     id: 'unearth', name: 'Unearth Ruin', icon: '⌂', cat: 'nature', cost: 25, target: 'tile', kind: 'neutral',
     desc: 'Lift the ruins of a forgotten age out of the earth. Something old waits inside — a relic, a treasure, or a guardian.',
     apply(sim, { tile }) {
@@ -465,6 +492,17 @@ export const POWERS = [
       const beast = spawnBeast(sim, species, null, null, true);
       if (!beast) return 'The beast finds no way in.';
       sim.log(`The earth trembles. The ${SPECIES[species].name} has come, and it is hungry. ${SPECIES[species].desc}`, 'bad', beast.id);
+      witness(sim, 0, 0, Infinity, 'wrath', 1);
+    },
+  },
+  {
+    id: 'leviathan', name: 'Leviathan', icon: '𝔏', cat: 'wrath', cost: 60, target: 'none', kind: 'wrath',
+    desc: 'Wake the Leviathan in the deep. It hunts the boats and anyone at the water\'s edge until it tires. Kill it from the shore and the settlers will sing of it.',
+    apply(sim) {
+      if (sim.world.pawns.some((a) => !a.dead && !a.left && SPECIES[a.species]?.mythic)) return 'A legend already walks the land.';
+      const beast = spawnLeviathan(sim);
+      if (!beast) return 'There is no deep water wide enough for it.';
+      sim.log(`The sea heaves. Something vast surfaces far out and is gone again: the Leviathan has woken. ${SPECIES.leviathan.desc}`, 'bad', beast.id);
       witness(sim, 0, 0, Infinity, 'wrath', 1);
     },
   },

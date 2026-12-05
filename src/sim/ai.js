@@ -7,6 +7,7 @@ import {
   jobEat, jobSleep, jobChop, jobMine, jobSow, jobHarvest, jobForage, jobHaul, jobConstruct, jobCook, jobCraft,
   jobEquip, jobHunt, jobTend, jobRescue, jobBury, jobPray, jobRelax, jobWander, jobFirefight, jobFight, jobFlee, jobFeed, jobComfort,
 } from './jobs.js';
+import { an } from './text.js';
 
 export function isHostileTo(a, b) {
   if (a.dead || b.dead || a.id === b.id) return false;
@@ -351,7 +352,7 @@ export function chooseRaiderJob(sim, r) {
   const targets = [...world.buildings.values()].filter((b) => b.built && b.type !== 'grave');
   if (targets.length) {
     const b = sim.rng.pick(targets);
-    return makeJob('raze', `Wrecking a ${BUILDINGS[b.type].name.toLowerCase()}`, [
+    return makeJob('raze', `Wrecking ${an(BUILDINGS[b.type].name.toLowerCase())}`, [
       { k: 'goto', tile: world.entrance(b), adj: true },
       {
         k: 'work', ticks: 150,

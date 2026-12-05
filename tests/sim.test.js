@@ -101,3 +101,30 @@ test('pathfinding finds routes and respects walls', () => {
   for (let y = 0; y < 10; y++) w.terrain[w.idx(5, y)] = T.ROCK;
   assert.equal(findPath(w, w.idx(0, 0), { goal: w.idx(9, 0) }), null);
 });
+
+test('save and load round-trips a running colony', () => {
+  const sim = new Simulation({ seed: 31, storyteller: 'fate' });
+  run(sim, 3);
+  const json = sim.save();
+  const copy = Simulation.fromSave(json);
+  assert.equal(copy.tick, sim.tick);
+  assert.equal(copy.colonyName, sim.colonyName);
+  // goods being carried go back into the stores on load
+  const expected = { ...sim.world.inventory };
+  for (const p of sim.world.pawns) if (p.carry && !p.carry.stolen && p.faction === 'colony' && !p.dead) expected[p.carry.type] += p.carry.qty;
+  assert.deepEqual(copy.world.inventory, expected);
+  assert.deepEqual([...copy.world.terrain], [...sim.world.terrain]);
+  assert.equal(copy.world.buildings.size, sim.world.buildings.size);
+  assert.equal(copy.world.colonists().length, sim.world.colonists().length);
+  assert.equal(copy.chronicle.length, Math.min(400, sim.chronicle.length));
+  run(copy, 1);
+  assert.ok(copy.world.colonists().some((p) => !p.dead));
+  // saving the loaded game works too
+  assert.ok(Simulation.fromSave(copy.save()).tick === copy.tick);
+});
+
+test('articles read naturally', async () => {
+  const { an } = await import('../src/sim/text.js');
+  assert.equal(an('infirmary'), 'an infirmary');
+  assert.equal(an('hut'), 'a hut');
+});

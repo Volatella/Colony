@@ -2,6 +2,7 @@
 import { BUILDINGS, P, TERRAIN, RAW_FOOD } from './defs.js';
 import { cheb } from './jobs.js';
 import { bedsFor } from './pawn.js';
+import { an } from './text.js';
 
 export function updateColonyNeeds(sim) {
   const { world } = sim;
@@ -127,7 +128,7 @@ function place(sim, type, priority) {
     b.hp = 100;
     sim.onBuilt(b, true);
   } else {
-    sim.log(`The settlers have begun a ${BUILDINGS[type].name.toLowerCase()}.`, 'info');
+    sim.log(`The settlers have begun ${an(BUILDINGS[type].name.toLowerCase())}.`, 'info');
   }
   return b;
 }

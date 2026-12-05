@@ -2,6 +2,9 @@
 import { Simulation } from './sim/simulation.js';
 import { Renderer, TILE } from './ui/renderer.js';
 import { UI } from './ui/ui.js';
+import { Minimap } from './ui/minimap.js';
+import { saveToSlot } from './ui/storage.js';
+import { SPECIES } from './sim/defs.js';
 
 const SPEEDS = [0, 20, 60, 180, 480]; // ticks (game minutes) per real second
 const canvas = document.getElementById('view');
@@ -26,6 +29,18 @@ const game = {
     this.renderer.targeting = null;
     this.follow = null;
     this.ui.attach(this.sim);
+    this.lastAutosaveDay = this.sim.day;
+    this.setSpeed(1);
+    this.ui.update(true);
+  },
+  loadGame(json) {
+    this.sim = Simulation.fromSave(json);
+    this.renderer.setSim(this.sim);
+    this.renderer.selected = null;
+    this.renderer.targeting = null;
+    this.follow = null;
+    this.ui.attach(this.sim);
+    this.lastAutosaveDay = this.sim.day;
     this.setSpeed(1);
     this.ui.update(true);
   },
@@ -41,6 +56,7 @@ game.sim = new Simulation({ storyteller: 'fate' });
 game.renderer = new Renderer(canvas, game.sim);
 game.ui = new UI(game);
 game.ui.attach(game.sim);
+game.minimap = new Minimap(document.getElementById('minimap'), game);
 game.renderer.resize();
 window.addEventListener('resize', () => game.renderer.resize());
 game.ui.showStart(true);
@@ -55,6 +71,7 @@ canvas.addEventListener('mousedown', (e) => {
 window.addEventListener('mousemove', (e) => {
   const r = canvas.getBoundingClientRect();
   game.renderer.hover = game.renderer.screenToTile(e.clientX - r.left, e.clientY - r.top);
+  updateHoverTip(e, r);
   if (!drag) return;
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
   if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
@@ -84,6 +101,35 @@ window.addEventListener('mouseup', (e) => {
   else game.ui.select(pick);
 });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+canvas.addEventListener('mouseleave', () => {
+  document.getElementById('hover-tip').hidden = true;
+});
+
+const hoverTip = document.getElementById('hover-tip');
+function updateHoverTip(e, r) {
+  const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom && e.target === canvas;
+  if (!inside || drag?.moved) {
+    hoverTip.hidden = true;
+    return;
+  }
+  const pick = game.renderer.pick(e.clientX - r.left, e.clientY - r.top);
+  let text = '';
+  if (pick?.pawn) {
+    const p = game.sim.world.getPawn(pick.pawn);
+    if (p) text = p.kind === 'animal' ? `${SPECIES[p.species].name}${p.manhunter ? ' (manhunting)' : ''}` : `${p.name} — ${p.downed ? 'downed' : p.job?.label ?? 'idle'}`;
+  } else if (pick?.building) {
+    const b = game.sim.world.buildings.get(pick.building);
+    if (b) text = b.type === 'grave' ? `Grave of ${b.epitaph}` : `${b.type[0].toUpperCase() + b.type.slice(1)}${b.built ? '' : ' (under construction)'}`;
+  }
+  if (!text) {
+    hoverTip.hidden = true;
+    return;
+  }
+  hoverTip.textContent = text;
+  hoverTip.hidden = false;
+  hoverTip.style.left = `${e.clientX - r.left + 14}px`;
+  hoverTip.style.top = `${e.clientY - r.top + 14}px`;
+}
 canvas.addEventListener('wheel', (e) => {
   e.preventDefault();
   const r = canvas.getBoundingClientRect();
@@ -158,6 +204,18 @@ function frame(now) {
   }
   game.renderer.clampCam();
   game.renderer.render(dt);
+  game.minimap.update(dt);
+  // autosave once per in-game day
+  if (!modalOpen && game.ui.settings.autosave && game.sim.day !== game.lastAutosaveDay) {
+    if (game.lastAutosaveDay !== undefined) {
+      try {
+        saveToSlot('auto', game.sim);
+      } catch (err) {
+        console.warn('Autosave failed', err);
+      }
+    }
+    game.lastAutosaveDay = game.sim.day;
+  }
   uiTimer += dt;
   if (uiTimer > 0.25) {
     uiTimer = 0;

@@ -4,6 +4,7 @@ import { findPath, isAdjacent } from './path.js';
 import { CROP_IDS } from './world.js';
 import { addThought, workSpeed, gainSkill, hasTrait, changeOpinion, traitVal } from './pawn.js';
 import { attack } from './combat.js';
+import { an } from './text.js';
 
 export const RUNNING = 0, DONE = 1, FAIL = 2;
 
@@ -566,7 +567,7 @@ export function jobConstruct(sim, p) {
       const qty = Math.min(missing.need, world.inventory[missing.k], 40);
       site.incoming = site.incoming || {};
       site.incoming[missing.k] = (site.incoming[missing.k] ?? 0) + qty;
-      const job = makeJob('deliver', `Bringing ${ITEMS[missing.k].name.toLowerCase()} to a ${def.name.toLowerCase()}`, [
+      const job = makeJob('deliver', `Bringing ${ITEMS[missing.k].name.toLowerCase()} to ${an(def.name.toLowerCase())}`, [
         ...takeFromStorageToils(sim, p, storage, missing.k, qty),
         { k: 'goto', tile: world.entrance(site), adj: true },
         {
@@ -591,7 +592,7 @@ export function jobConstruct(sim, p) {
       if (def.work < 300 || world.isReserved('build2:' + site.id, p.id)) continue;
       world.reserve('build2:' + site.id, p.id);
     } else world.reserve('build:' + site.id, p.id);
-    return makeJob('build', `Building a ${def.name.toLowerCase()}`, [
+    return makeJob('build', `Building ${an(def.name.toLowerCase())}`, [
       { k: 'goto', tile: world.entrance(site), adj: true },
       {
         k: 'work', skill: 'construction',
@@ -706,7 +707,7 @@ export function jobHunt(sim, p) {
   }
   if (!best) return null;
   world.reserve('hunt:' + best.id, p.id);
-  return makeJob('hunt', `Hunting a ${best.name.toLowerCase()}`, [
+  return makeJob('hunt', `Hunting ${an(best.name.toLowerCase())}`, [
     { k: 'attack', target: best.id, range: 4, finish: true, timeout: 1200 },
   ], { targetPawn: best.id });
 }

@@ -69,13 +69,14 @@ main { display: flex; height: calc(100% - 44px); }
 .muted { color: var(--muted); }
 .small { font-size: 11px; }
 
-#toasts { position: absolute; left: 10px; bottom: 10px; display: flex; flex-direction: column; gap: 4px; pointer-events: none; max-width: 60%; }
+#toasts { position: absolute; left: 10px; bottom: 10px; display: flex; flex-direction: column; gap: 4px; pointer-events: none; max-width: calc(100% - 280px); }
+.toast[data-action] { pointer-events: auto; cursor: pointer; }
 .toast { background: rgba(16,18,26,0.88); border-left: 3px solid var(--muted); padding: 5px 10px; border-radius: 4px; animation: fadein 0.3s; transition: opacity 1s; }
 .toast.good, .toast.birth { border-color: var(--good); }
 .toast.bad, .toast.death { border-color: var(--bad); }
 .toast.divine { border-color: var(--divine); color: #fff1c8; }
 @keyframes fadein { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-#hint { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); background: rgba(16,18,26,0.9); border: 1px solid var(--gold); padding: 6px 14px; border-radius: 6px; display: none; }
+#hint { position: absolute; top: 44px; left: 50%; transform: translateX(-50%); background: rgba(16,18,26,0.9); border: 1px solid var(--gold); padding: 6px 14px; border-radius: 6px; display: none; }
 #banner { position: absolute; top: 40%; left: 50%; transform: translate(-50%, -50%); background: rgba(10,10,14,0.85); border: 1px solid #6a3030; padding: 18px 28px; border-radius: 10px; text-align: center; }
 #banner h2 { margin: 0 0 6px; color: var(--wrath); }
 
@@ -126,3 +127,28 @@ h4 { margin: 12px 0 4px; font-size: 11px; color: var(--muted); text-transform: u
 .dialog kbd { background: #262c3c; border-radius: 3px; padding: 0 4px; font-size: 11px; }
 #tooltip { position: fixed; z-index: 20; background: rgba(12,14,20,0.95); border: 1px solid var(--line); padding: 6px 9px; border-radius: 6px; max-width: 260px; pointer-events: none; font-size: 12px; }
 #tooltip[hidden] { display: none; }
+
+#settlers { position: absolute; top: 8px; left: 8px; right: 8px; display: flex; flex-wrap: wrap; gap: 4px; pointer-events: none; }
+.settler { pointer-events: auto; cursor: pointer; display: flex; align-items: center; gap: 5px; background: rgba(16,18,26,0.82); border: 1px solid #2a3142; border-radius: 999px; padding: 2px 9px 2px 6px; font-size: 12px; }
+.settler:hover { border-color: #6a7cb0; }
+.settler.sel { border-color: var(--gold); }
+.settler .alert { color: var(--bad); font-weight: 700; }
+.settler .child { color: var(--muted); font-size: 10px; }
+#minimap { position: absolute; right: 10px; bottom: 10px; width: 240px; height: 160px; border: 1px solid var(--line); border-radius: 6px; background: #000; cursor: pointer; image-rendering: pixelated; }
+#event-card { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); width: 380px; max-width: 80%; background: rgba(18,20,30,0.96); border: 1px solid var(--line); border-top: 3px solid var(--gold); border-radius: 10px; padding: 14px 16px; box-shadow: 0 8px 30px rgba(0,0,0,0.5); animation: fadein 0.3s; }
+#event-card[hidden] { display: none; }
+#event-card.death, #event-card.bad { border-top-color: var(--bad); }
+#event-card.birth, #event-card.good { border-top-color: var(--good); }
+#event-card h3 { margin: 0 0 6px; }
+#event-card .lines div { margin: 3px 0; }
+#event-card .btns { display: flex; gap: 6px; margin-top: 10px; justify-content: flex-end; }
+#hover-tip { position: absolute; pointer-events: none; background: rgba(12,14,20,0.92); border: 1px solid var(--line); border-radius: 5px; padding: 3px 7px; font-size: 12px; white-space: nowrap; }
+#hover-tip[hidden] { display: none; }
+.log-entry[data-action] { cursor: pointer; }
+.log-entry[data-action]:hover { background: #1c2130; }
+.menu-tabs { display: flex; gap: 4px; margin: 10px 0; }
+.menu-tabs button { flex: 1; }
+.slot { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; margin-bottom: 6px; }
+.slot .info { flex: 1; }
+.check { display: flex; align-items: center; gap: 8px; margin: 8px 0; color: var(--text); }
+.check input { width: auto; }

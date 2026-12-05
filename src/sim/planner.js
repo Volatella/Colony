@@ -1,5 +1,5 @@
 // The colony's own mind: what it needs and what it decides to build. The Director never controls this directly.
-import { knows, ensureProject } from './tech.js';
+import { knows, ensureProject, eraOf } from './tech.js';
 import { CROP_IDS } from './world.js';
 import { BUILDINGS, P, TERRAIN, RAW_FOOD } from './defs.js';
 import { cheb } from './jobs.js';
@@ -116,6 +116,10 @@ export function planProjects(sim) {
   if (c.pop >= 6 && !has('infirmary')) return place(sim, 'infirmary', 5);
   if (c.pop >= 10 && has('shrine') < 2 && avgFaith(sim) > 50) return place(sim, 'shrine', 6);
   if (c.pop >= 9 && has('campfire') < 2) return place(sim, 'campfire', 6);
+  // temples rise as faith deepens and the age allows; a scenario of ascension pushes harder
+  const zeal = sim.options.scenario === 'ascension' ? 10 : 0;
+  if (eraOf(sim) >= 1 && has('shrine') && !has('temple') && c.pop >= 6 - zeal / 5 && avgFaith(sim) > 45 - zeal) return place(sim, 'temple', 6);
+  if (eraOf(sim) >= 2 && has('temple') && !has('greattemple') && c.pop >= 8 - zeal / 5 && avgFaith(sim) > 55 - zeal) return place(sim, 'greattemple', 7);
   // knowledge and the buildings it unlocks
   if (c.pop >= 4 && !has('bench') && has('kitchen')) return place(sim, 'bench', 5);
   if (knows(sim, 'baking') && !has('bakery')) return place(sim, 'bakery', 4);

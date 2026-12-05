@@ -61,6 +61,13 @@ browsers block ES modules on `file://`.)
 - **Ruins and legends**: settlers search the ruins of an older age for relics (the Sun Idol,
   Star Chart, War Horn and others), treasure, or the guardians sleeping inside. The Great Bear
   and the Ash Wyrm roam the land, and slaying one is remembered for generations.
+- **A Director who grows**: the greater powers (Resurrection, Earthquake, Summon Beast and
+  others) unlock as you use each domain of Grace, Nature, Wrath and Fate. Faith milestones
+  expand your Favor, and devout settlers raise temples and, in time, a Great Temple.
+- **Scenarios and achievements**: play freely, or take on The Shepherd (twenty settlers in the
+  Iron Age), Ascension (a Great Temple and fervent faith), The Adversary (ruin them without
+  striking anyone down) or Exodus (three winters in the frozen north). Fifteen achievements
+  carry over between games.
 - **47 Director powers** across Grace, Nature, Wrath and Fate — from Blessing, Manna and
   Resurrection to Meteor, Plague, Earthquake and Raiders, to Kindle Love, Sow Discord and Madness — and the
   diplomatic Peace Treaty, Call to Arms, Sow Enmity and Turn Coat, Revelation and Dark Age for knowledge, and Flood, Tornado, Eruption, Plague

@@ -1,5 +1,6 @@
 // Saving and loading a simulation as JSON. Jobs hold closures, so they are dropped:
 // every creature simply chooses a fresh job after loading.
+import { makeDomains } from './director.js';
 
 export const SAVE_VERSION = 1;
 
@@ -53,6 +54,7 @@ export function serialize(sim) {
     tech: clone(sim.tech),
     disasters: clone(sim.disasters),
     artifacts: [...sim.artifacts],
+    goal: clone(sim.goal),
     lastRaidFrom: sim.lastRaidFrom ?? null,
     chronicle: sim.chronicle.slice(-400),
     farmTiles: [...sim.farmTiles],
@@ -107,6 +109,9 @@ export function restoreInto(sim, json) {
   if (d.tech) sim.tech = d.tech;
   if (d.disasters) sim.disasters = d.disasters;
   sim.artifacts = d.artifacts ?? [];
+  if (d.goal) sim.goal = d.goal;
+  if (!sim.director.domains) sim.director.domains = makeDomains();
+  if (!sim.director.milestones) sim.director.milestones = [];
   sim.lastRaidFrom = d.lastRaidFrom ?? undefined;
   sim.chronicle = d.chronicle;
   sim.farmTiles = new Set(d.farmTiles);

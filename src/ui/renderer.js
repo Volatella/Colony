@@ -495,6 +495,48 @@ export class Renderer {
           g.fillRect(X + Wd / 2 - 1.5, Y - 4, 3, 12);
           break;
         }
+        case 'temple':
+        case 'greattemple': {
+          const great = b.type === 'greattemple';
+          // stepped stone platform
+          g.fillStyle = 'rgba(0,0,0,0.3)';
+          g.fillRect(X + 2, Y + 4, Wd, Ht);
+          g.fillStyle = great ? '#b8b098' : '#a8a090';
+          g.fillRect(X, Y + 2, Wd, Ht - 2);
+          g.fillStyle = great ? '#d8d0b8' : '#c8c0aa';
+          g.fillRect(X + 3, Y + 5, Wd - 6, Ht - 8);
+          // pillars
+          const n = great ? 6 : 4;
+          for (let k = 0; k < n; k++) {
+            const px = X + 4 + (k * (Wd - 10)) / (n - 1);
+            g.fillStyle = '#f0ead8';
+            g.fillRect(px, Y + 6, 3, Ht - 12);
+            g.fillStyle = 'rgba(0,0,0,0.15)';
+            g.fillRect(px + 2, Y + 6, 1, Ht - 12);
+          }
+          // pediment / golden dome
+          if (great) {
+            g.fillStyle = '#f0d070';
+            g.beginPath();
+            g.arc(X + Wd / 2, Y + Ht / 2, 11, Math.PI, 0);
+            g.fill();
+            g.fillStyle = '#c8a040';
+            g.fillRect(X + Wd / 2 - 11, Y + Ht / 2, 22, 3);
+          } else {
+            g.fillStyle = '#e0d0a0';
+            g.beginPath();
+            g.moveTo(X + 2, Y + 7);
+            g.lineTo(X + Wd / 2, Y - 2);
+            g.lineTo(X + Wd - 2, Y + 7);
+            g.fill();
+          }
+          const glow = 0.45 + Math.sin(t * 1.6 + b.id) * 0.25;
+          g.fillStyle = `rgba(255,236,170,${glow})`;
+          g.beginPath();
+          g.arc(X + Wd / 2, Y + Ht / 2 + (great ? -6 : 4), great ? 5 : 3.5, 0, Math.PI * 2);
+          g.fill();
+          break;
+        }
         case 'well': {
           g.fillStyle = 'rgba(0,0,0,0.3)';
           g.beginPath();

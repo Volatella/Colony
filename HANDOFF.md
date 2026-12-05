@@ -35,6 +35,7 @@ This file is the single source of truth for continuing development across sessio
 | `src/sim/wilds.js` | Ruins and their exploration, artifacts (relics), legendary beasts, ecology (breeding, migration, wolves following deer). |
 | `src/sim/husbandry.js` | Livestock and guard dogs (`tame`, `addLivestock`, `LIVESTOCK`, pens), jobs `jobTame`/`jobProduce`/`jobWeave`/`jobIrrigate`, tame-animal AI (`tameAnimalJob`), `dailyHusbandry` (milk, eggs, breeding, fodder, famine slaughter), `husbandryNeeds` colony flags. |
 | `src/sim/market.js` | Prices (`VALUE`, `ANIMAL_PRICE`), what the colony keeps and wants (`reserveOf`, `wishesOf`), `sellSurplus`, `marketDay` every 4 days at a Market Stall. `Simulation.trade` (caravans) uses the same tables. |
+| `src/sim/legacy.js` | Everyone who ever lived (`sim.legacy.people`, `register`, `personOf`, `childrenOf`), deeds and renown (`addDeed`, chronicle matching in `onChronicle`), houses (`houses`, `greatHouse`, `inheritName`, `generations`), heirlooms (`onDeath`, `heirloomBonus`), the yearly history book (`summarizeYear`, `historyText`), the exodus to a daughter village (`startExodus`, `maybeExodus`), `dailyLegacy`. |
 | `src/sim/director.js` | Director progression: domain XP and power tiers (`POWER_TIER`, `lockReason`), faith milestones, temples (`bestTemple`, `favorCap`), scenarios and goals (`SCENARIOS`, `checkGoal`, `goalProgress`), achievements (`ACHIEVEMENTS`). |
 | `src/sim/combat.js` | Melee and ranged attacks (bows, thrown spears), barricade cover, watchtower volleys. |
 | `src/sim/save.js` | JSON save/load (typed arrays as base64; jobs are dropped and re-chosen). |
@@ -69,7 +70,8 @@ Visual-only events go in `sim.effects`; narrative goes through `sim.log(text, ki
 | 7 | Director progression & goals: domains and power tiers, faith milestones, temples, scenarios, achievements | ✅ Done |
 | 8 | Sound, art & onboarding: procedural audio, seasonal trees, construction stages, smoke, foam, tutorial, help, shortcuts | ✅ Done |
 | 9 | Husbandry, cloth & trade: taming, pens, milk and eggs, guard dogs, flax, loom, fine clothes, market and silver, irrigation, millet | ✅ Done |
-| 10 | Legacy: dynasties, heirlooms, a history book, a second settlement | ⏳ Next |
+| 10 | Legacy: dynasties, heirlooms, a history book, a second settlement | ✅ Done |
+| 11 | Seas & rivers: boats, fishing grounds, river trade, a coastal biome, storms at sea | ⏳ Next |
 
 ### Phase 3 summary (`src/sim/society.js`)
 
@@ -345,6 +347,78 @@ Visual-only events go in `sim.effects`; narrative goes through `sim.log(text, ki
   keep an eye on it. Arid heatstroke deaths went up until taming and ditch digging stopped
   above 32°C.
 
+### Phase 10 summary (`src/sim/legacy.js`)
+
+- **Registry**:
+  - `sim.legacy.people[id]` holds everyone who has lived in the colony: name, gender, birth
+    day, parents, day joined, death day and cause, emigration (`left`), deeds, renown and
+    generation.
+  - Founders are registered at `init`, children at birth (`social.birth`), and newcomers by
+    `dailyLegacy`. `kill()` calls `sim.onPawnDeath`, which closes the record.
+- **Deeds and renown**:
+  - `addDeed(sim, p, text, renown)`. Some come from code paths: slaying a legendary beast
+    (20), striking down a warlord (8) and killing a raider (1).
+  - Others are matched against chronicle lines in `onChronicle` (`DEEDS` regexes): a relic
+    found (15), a prophet (10), chosen as leader (8), married (3), exploring a ruin (3), taming
+    an animal (2), coming of age (1). Living to 60 adds 4.
+  - A **house** is a surname. `houses()` sums renown, members, the living and generations.
+    The richest is the great house.
+- **Names**: `inheritName` gives a child the father's surname, unless the mother's house has
+  more renown.
+- **Heirlooms**:
+  - A settler with 10+ renown (`HEIRLOOM_MIN_RENOWN`) turns their first gear into a named
+    heirloom when they die: weapon → Spear, bow → Bow, tool → Hammer, coat → Cloak, clothes →
+    Mantle.
+  - `heirFor` passes it on in this order: child, grandchild, partner, the same house, then the
+    most renowned. Children pass it on again when they die.
+  - It gives +15% damage (Spear or Bow), +15% work speed (Hammer), or warmth (Cloak +10°,
+    Mantle +3°). It also gives a mood ("Carries X" +3) and a memory when received.
+  - An heirloom with no heir waits in the stores until an adult takes it. One carried away
+    by an emigrant is marked `away`.
+- **History book**:
+  - `legacy.current` snapshots the stats at the start of each 40-day year. `dailyLegacy`
+    rolls it into `legacy.years[]` with `summarizeYear`, which writes a paragraph about
+    growth, births and deaths, raids, disasters, relics, techs and eras, the Director's
+    temper (grace and wrath spent) and the great house.
+  - Notable chronicle lines (`NOTABLE`) are kept as the year's events.
+  - `historyText` builds the full plain-text export: years, houses, heirlooms and In
+    Memoriam.
+- **Exodus**:
+  - `startExodus(sim, forced)` needs 10+ settlers. A founder (unhappy or renowned) leads
+    kin and malcontents, between 3 and 8 settlers (up to 30% of the colony).
+  - They become a settlement faction with `daughter: true`, 20 days of peace, and an
+    attitude set by their mood when they left: friends, uneasy kin or bitter rivals.
+  - They get `faction: 'emigrant'` and walk off the map (`leaveMapJob`). Those who stay get
+    the "kin left" memory.
+  - Without the Director, an exodus can happen at 24+ settlers with a market, outside winter
+    and raids, with a daily chance of 2.5–6% (+5% at 32+). There are at most 3 daughter
+    villages.
+  - New Fate power **Exodus** (tier II, 40 favor).
+- **Director**:
+  - At 3+ generations the title gains an epithet ("…, Watcher of Three Generations").
+  - Three new achievements: Dynasty (a fourth generation), Handed Down (an heirloom passes
+    on) and Daughter Village.
+  - Two new tutorial cards: the first heirloom and the first exodus.
+- **UI**:
+  - The settler inspector has a **Family** section: house, renown, generation, heirloom,
+    parents and children (dead or emigrated), and deeds.
+  - The Chronicle has a **History** filter: year summaries (the current one "so far") and
+    their events, the great houses, heirlooms and where they are, and **Export the
+    chronicle (.txt)**.
+  - The World tab tags daughter villages.
+- **Tooling**: the smoke server answers `version.json` with 204, so the update watcher's
+  local miss no longer reads as a console error.
+- **Not done** (from the plan): heirlooms stolen in raids and ransomed back, and an
+  end-of-game summary card. Daughter villages use ordinary settlement behaviour (trade,
+  envoys, attitude); they do not yet call for aid specifically.
+- **Balance** (40 seeds, day 40, main → Phase 10):
+  - temperate 7.80 → 8.63
+  - tundra 7.58 → 8.47
+  - arid 7.90 → 7.40
+
+  Legacy barely touches survival before day 40. The differences come from changed RNG
+  streams and sit within the noise band.
+
 ### Known issues / balance notes
 
 - Cold snaps are mostly solved by hearths and parkas. A colony that loses its hunters before
@@ -363,45 +437,61 @@ Visual-only events go in `sim.effects`; narrative goes through `sim.log(text, ki
 - A wolf pack in the first ten days can still wipe out a young colony (seed 10).
 - Early famine in some seeds (seed 2), before the first harvest.
 
-## Next phase: 10 — Legacy
+## Next phase: 11 — Seas & rivers
 
-The colony is now rich in systems but forgets itself: every settler is a stranger to their
-grandparents. Phase 10 makes the generations matter.
+Water is scenery so far: settlers fish from the shore and floods spill over the banks. Phase 11
+puts the colony on the water.
 
-- **Dynasties** (new `src/sim/legacy.js`):
-  - Family names pass to children (the father's or mother's surname).
-  - A family tree is kept as `p.parents` and `p.children` (ids) and survives death in a
-    `sim.legacy.people` registry of everyone who ever lived (name, dates, cause of death,
-    deeds).
-  - Founding families earn renown from deeds: kills of legends, relics found, leadership,
-    prophecy, and long life. The most renowned house is the colony's "great house".
-- **Heirlooms**:
-  - When a renowned settler dies, their best gear may become a named heirloom ("Ivo's
-    Spear"). An heirloom is passed to a descendant, or to the next settler if they have none.
-  - It gives small bonuses and a mood memory ("Carries grandmother's spear").
-  - Heirlooms can be lost in raids (stolen) and recovered by ransom.
-- **The history book**: a Chronicle sub-tab, "History", that summarises each year in a few
-  generated sentences (population, births and deaths, disasters, wars, discoveries, the
-  Director's greatest acts). It should be exportable as a plain-text or HTML download from
-  the UI.
-- **Second settlement (exodus)**:
-  - Once the colony passes 24 settlers with a market, a faction of malcontents may leave to
-    found a daughter village.
-  - It becomes a friendly settlement in `sim.factions` (kind `daughter`), with attitude based
-    on how they parted. It trades, sends envoys and may call for aid.
-  - The Director can also trigger it with a new Fate power, *Exodus*.
-- **Director titles across generations**: the Director's title should reflect the era and
-  the colony's age ("Watcher of Three Generations"). An end-of-game summary card should show
-  the dynasties and totals.
+- **Coastal biome** (`BIOMES.coast`):
+  - The map generator makes one edge open sea (deep water, a beach band, sea cliffs) with a
+    river that reaches it.
+  - It has rich fish, fewer trees, mild winters and frequent storms.
+  - It is selectable in the new-game menu. A scenario could follow, e.g. "The Harbour"
+    (three boats and a lighthouse).
+- **Deep water and boats**:
+  - Separate shallow water (wadeable, slow) from deep water (impassable on foot). Pathing
+    needs a boat flag. Keep the A* cost tables in `world.js` cheap.
+  - New tech **Boatbuilding** (bronze age; requires fishing): a **Dock** built on shore and
+    shallow tiles, and a **boat** (wood 30, crafted at the dock). A boat is an entity with
+    `x, y, crew, cargo`.
+  - Settlers with a fishing job can take a boat out to **fishing grounds**: deep tiles with a
+    `world.fish` density that depletes and regrows, shown as ripples. Boat fishing yields
+    about 3× shore fishing.
+- **River trade**:
+  - With a dock and a river or sea edge, trade barges arrive (a waterborne caravan) and stay
+    longer.
+  - The market can send a boat to a friendly settlement for better prices (an off-map trip
+    of 1–2 days with a risk of loss).
+  - Daughter villages from Phase 10 are the natural first partners.
+- **Storms at sea**:
+  - A new catastrophe, **Squall**, applies to the coast and large lakes: high wind, boats at
+    sea may capsize (crew must swim; drowning risk by skill and health), docks take damage,
+    and fishing grounds scatter.
+  - **Lighthouse** building (iron age): boats at sea get warning and return. Its light shows
+    in the night render.
+- **Raiders by sea**: on the coast, some raids land by boat on the beach rather than walking
+  from the map edge.
+- **Director**:
+  - *Calm the Waters* (Nature II) ends a squall and fills fishing grounds.
+  - *Leviathan* (Wrath III) summons a sea beast that hunts boats. It is a legendary beast
+    and can be slain for a deed (feeds Phase 10 renown).
+  - Achievements: "Harbour Town" (3 boats) and "Lost at Sea".
+- **UI**:
+  - Draw boats (hull, sail, crew dots), the dock and the lighthouse, and add wave animation
+    on deep water.
+  - The inspector shows boat crew and cargo. The Colony tab gets a fleet section.
+  - Add tutorial cards for the first boat and the first squall. Add sea ambience (gulls,
+    surf) in `audio.js`.
 - **Tests**:
-  - Surnames are inherited.
-  - The registry keeps the dead.
-  - Heirlooms are created and inherited.
-  - The yearly summary has the right counts.
-  - The exodus creates a faction and moves the settlers away.
-  - Save and load keep the legacy state.
-- **Check**: balance should not drop (40 seeds per biome, as in Phase 9). Run
-  `npm run smoke` after UI changes.
+  - Deep water blocks walkers but not boats.
+  - A dock and a boat can be built after the tech.
+  - Boat fishing yields more and depletes the grounds.
+  - A squall can capsize a boat, and the crew survives or drowns.
+  - Barges trade.
+  - Save and load keep boats and fish density.
+  - The coastal map generates a sea edge.
+- **Check**: balance must not drop in the existing biomes (40 seeds each). Report the coastal
+  average too. Run `npm run smoke` after the UI changes.
 
 ## Later phases (outline)
 
@@ -410,6 +500,6 @@ grandparents. Phase 10 makes the generations matter.
 7. **Director progression** — done.
 8. **Sound, art & onboarding** — done.
 9. **Husbandry, cloth & trade** — done.
-10. **Legacy** — see above.
-11. **Seas & rivers** — boats, fishing grounds, river trade, a coastal biome and storms at sea.
+10. **Legacy** — done.
+11. **Seas & rivers** — see above.
 12. **Modding & sharing** — data-driven defs loaded from JSON, scenario editor, seed sharing.

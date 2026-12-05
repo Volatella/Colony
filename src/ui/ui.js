@@ -10,6 +10,7 @@ import { statusOf, STATUS_LABEL, attitudeColor, factionById } from '../sim/facti
 import { TECHS, ERAS, TECH_BY_ID, eraOf, available, setFocus, ERA_GATE } from '../sim/tech.js';
 import { listSaves, saveToSlot, loadFromSlot, deleteSlot, getSettings, setSettings, getAchievements, setAchievements } from './storage.js';
 import { HELP_HTML } from './tutorial.js';
+import { personOf, houses, childrenOf, historyText, summarizeYear } from '../sim/legacy.js';
 import { lockReason, tierOf, domainLevel, DOMAIN_XP, ROMAN, SCENARIOS, goalProgress, FAITH_MILESTONES, avgFaith, ACHIEVEMENTS, newAchievements, bestTemple } from '../sim/director.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -77,6 +78,7 @@ export class UI {
       } else if (a === 'card-close') this.closeCard();
       else if (a === 'menu-tab') this.showMenuTab(el.dataset.tab);
       else if (a === 'help-close') this.toggleHelp(false);
+      else if (a === 'export-history') this.exportHistory();
       else if (a === 'slot-save') {
         try {
           saveToSlot(el.dataset.slot, this.sim);
@@ -423,7 +425,30 @@ export class UI {
         if (o.parents.includes(p.id)) tag = 'Child';
         html += `<div class="list-row" data-action="select-pawn" data-pawn="${o.id}"><span class="nm">${esc(o.first)} <span class="muted small">${tag}</span></span><span class="${v >= 0 ? 'pos' : 'neg'}">${Math.round(v)}</span></div>`;
       }
+      html += this.familyHtml(p);
     }
+    return html;
+  }
+
+  /** House, generation, deeds, kin (living and dead) and heirloom. */
+  familyHtml(p) {
+    const sim = this.sim;
+    const r = personOf(sim, p.id);
+    if (!r) return '';
+    const house = houses(sim).find((h) => h.name === p.last);
+    let html = `<h4>Family</h4><div class="small">House <b>${esc(p.last)}</b>${house ? ` · renown ${house.renown} · ${house.members} ${house.members === 1 ? 'member' : 'members'}` : ''} · ${['', 'first', 'second', 'third', 'fourth', 'fifth'][r.gen] ?? r.gen + 'th'} generation</div>`;
+    if (p.heirloom) html += `<div class="small pos">Carries ${esc(p.heirloom.name)}, an heirloom of the colony.</div>`;
+    const kin = [];
+    for (const id of r.parents) {
+      const q = personOf(sim, id);
+      if (q) kin.push({ id, name: `${q.first} ${q.last}`, tag: 'parent', dead: q.died != null, gone: q.left });
+    }
+    for (const q of childrenOf(sim, p.id)) kin.push({ id: q.id, name: `${q.first} ${q.last}`, tag: 'child', dead: q.died != null, gone: q.left });
+    for (const k of kin) {
+      const status = k.dead ? ' <span class="muted">(dead)</span>' : k.gone ? ` <span class="muted">(left for ${esc(k.gone.to)})</span>` : '';
+      html += `<div class="list-row" ${!k.dead && !k.gone ? `data-action="select-pawn" data-pawn="${k.id}"` : ''}><span class="nm">${esc(k.name)}${status}</span><span class="small muted">${k.tag}</span></div>`;
+    }
+    if (r.deeds.length) html += `<div class="small muted">Deeds: ${r.deeds.map((d) => esc(d.text)).join(' · ')} (renown ${r.renown})</div>`;
     return html;
   }
 
@@ -614,7 +639,7 @@ export class UI {
       const st = statusOf(f);
       const pct = (f.attitude + 100) / 200;
       html += `<div class="faction"><div class="fhead"><span class="dot" style="background:${f.color}"></span><b>${esc(f.name)}</b>
-        <span class="small muted">${f.kind === 'gang' ? 'raider gang' : 'settlement'} · ${esc(f.leader)}</span>
+        <span class="small muted">${f.kind === 'gang' ? 'raider gang' : f.daughter ? 'daughter village' : 'settlement'} · ${esc(f.leader)}</span>
         <span class="fstat ${st}">${STATUS_LABEL[st]}</span></div>
         <div class="meter"><span class="lbl">Attitude</span><div class="track"><div style="width:${pct * 100}%;background:${attitudeColor(f.attitude)}"></div></div><span class="num">${Math.round(f.attitude)}</span></div>
         ${f.peaceUntil > sim.tick ? `<div class="small pos">At peace for ${((f.peaceUntil - sim.tick) / 1440).toFixed(1)} more days</div>` : ''}
@@ -759,13 +784,57 @@ export class UI {
     const match = (e) => f === 'all' || (f === 'divine' && e.kind === 'divine') || (f === 'life' && (e.kind === 'birth' || e.kind === 'death')) ||
       (f === 'danger' && (e.kind === 'bad' || e.kind === 'death'));
     const entries = sim.chronicle.filter(match);
-    const key = entries.length + ':' + f + ':' + (entries[entries.length - 1]?.tick ?? 0);
+    const key = entries.length + ':' + f + ':' + (entries[entries.length - 1]?.tick ?? 0) + ':' + sim.day;
     if (!force && key === this.lastLogKey) return;
     this.lastLogKey = key;
-    let html = `<div class="filters">${[['all', 'All'], ['divine', 'Divine'], ['life', 'Births & deaths'], ['danger', 'Danger']]
+    let html = `<div class="filters">${[['all', 'All'], ['divine', 'Divine'], ['life', 'Births & deaths'], ['danger', 'Danger'], ['history', 'History']]
       .map(([k, l]) => `<button data-action="filter" data-f="${k}" class="${f === k ? 'active' : ''}">${l}</button>`).join('')}</div>`;
+    if (f === 'history') {
+      $('#tab-chronicle').innerHTML = html + this.historyHtml();
+      return;
+    }
     html += entries.slice(-250).reverse().map((e) => `<div class="log-entry ${e.kind}" ${e.ref ? `data-action="select-pawn" data-pawn="${e.ref}"` : ''}><span class="when">${esc(e.date)}</span>${esc(e.text)}</div>`).join('');
     $('#tab-chronicle').innerHTML = html;
+  }
+
+  historyHtml() {
+    const sim = this.sim;
+    const L = sim.legacy;
+    let html = '<div class="history">';
+    const years = [...L.years];
+    if (L.current) years.push({ ...summarizeYear(sim, L.current), current: true });
+    for (const y of years.reverse()) {
+      html += `<h4>Year ${y.year}${y.current ? ' <span class="muted small">(so far)</span>' : ''}</h4><p class="small">${esc(y.text)}</p>`;
+      if (y.events?.length) html += `<ul class="small muted">${y.events.slice(-6).map((e) => `<li>${esc(e)}</li>`).join('')}</ul>`;
+    }
+    const hs = houses(sim).filter((h) => h.members > 0).slice(0, 6);
+    if (hs.length) {
+      html += '<h4>The great houses</h4>';
+      for (const h of hs) html += `<div class="list-row"><span class="nm">House ${esc(h.name)} <span class="muted small">${h.gens} gen · ${h.living} living / ${h.members}</span></span><span class="pos">${h.renown}</span></div>`;
+    }
+    if (L.heirlooms.length) {
+      html += '<h4>Heirlooms</h4>';
+      for (const h of L.heirlooms) {
+        const holder = h.holder ? sim.world.getPawn(h.holder) : null;
+        html += `<div class="list-row" ${holder ? `data-action="select-pawn" data-pawn="${holder.id}"` : ''}><span class="nm">⚱ ${esc(h.name)}</span><span class="small muted">${holder ? esc(holder.first) : h.away ? `taken to ${esc(h.away)}` : 'in the stores'}</span></div>`;
+      }
+    }
+    html += '<button class="export" data-action="export-history">Export the chronicle (.txt)</button></div>';
+    return html;
+  }
+
+  exportHistory() {
+    const text = historyText(this.sim);
+    const blob = new Blob([text], { type: 'text/plain' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${this.sim.colonyName.replace(/\s+/g, '-').toLowerCase()}-chronicle.txt`;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      URL.revokeObjectURL(a.href);
+      a.remove();
+    }, 500);
   }
 
   toast(e) {

@@ -1,4 +1,5 @@
 // Conversations, friendships, rivalries, romance, births and ageing.
+import { inheritName, register } from './legacy.js';
 import { TRAITS, TICKS_PER_DAY, DAYS_PER_SEASON, SKILLS } from './defs.js';
 import { addThought, changeOpinion, opinion, hasTrait, traitVal, makeChild, kill } from './pawn.js';
 import { cheb } from './jobs.js';
@@ -145,7 +146,9 @@ function birth(sim, mother) {
   const father = world.getPawn(mother.pregnant.father);
   mother.pregnant = null;
   const child = makeChild(sim, mother.x, mother.y, mother, father);
+  inheritName(sim, child, mother, father);
   world.addPawn(child);
+  register(sim, child);
   sim.stats.births++;
   addThought(sim, mother, 'ownBaby');
   if (father && !father.dead) addThought(sim, father, 'ownBaby');

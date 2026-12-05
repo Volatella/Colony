@@ -29,6 +29,7 @@ export function attack(sim, a, d, dist) {
   // settlers fight harder on home ground
   if (a.faction === 'colony') dmg *= sim.artifacts?.includes('warhorn') ? 1.3 : 1.15;
   if (a.mental?.type === 'berserk') dmg *= 1.3;
+  if (a.heirloom && (a.heirloom.gear === 'weapon' || a.heirloom.gear === 'bow')) dmg *= 1.15;
   const kind = a.kind === 'animal' ? 'bite' : bow ? 'arrow' : a.gear?.weapon ? 'cut' : 'blunt';
   const verb = a.kind === 'animal' ? `${an(sp.name.toLowerCase())} attack` : a.faction === d.faction ? `a fight with ${a.first}` : `wounds from ${a.first ?? a.name}`;
   damage(sim, d, dmg, verb, kind, a);

@@ -70,19 +70,23 @@ browsers block ES modules on `file://`.)
   expand your Favor, and devout settlers raise temples and, in time, a Great Temple.
 - **Scenarios and achievements**: play freely, or take on The Shepherd (twenty settlers in the
   Iron Age), Ascension (a Great Temple and fervent faith), The Adversary (ruin them without
-  striking anyone down) or Exodus (three winters in the frozen north). Eighteen achievements
+  striking anyone down) or Exodus (three winters in the frozen north). Twenty-one achievements
   carry over between games.
 - **Husbandry and trade**: settlers tame wild goats and wolves. Penned goats and chickens give
   milk and eggs, breed in summer and need fodder in winter, and a tamed wolf becomes a guard
   dog. Flax is woven into cloth and sewn into fine clothes. A market stall sells surplus for
   silver on market day, and irrigation ditches and hardy millet let fields survive the
   drought.
+- **Legacy**: everyone who ever lived is remembered. Families carry their names and renown
+  down the generations. A renowned settler's spear or cloak becomes a named heirloom for
+  their children. The Chronicle's History page tells each year as a story that you can
+  export, and a crowded colony may split to found a daughter village.
 - **Sound and seasons**: procedural audio with no asset files (wind, rain, birdsong, crickets,
   and cues for births, deaths, raids and every power). Trees blossom, turn gold and lose their
   leaves, chimneys smoke on cold evenings and buildings rise from scaffolding.
 - **Gentle onboarding**: hint cards appear the first time each system matters, and a help
   overlay (<kbd>?</kbd>) explains the controls.
-- **47 Director powers** across Grace, Nature, Wrath and Fate — from Blessing, Manna and
+- **48 Director powers** across Grace, Nature, Wrath and Fate — from Blessing, Manna and
   Resurrection to Meteor, Plague, Earthquake and Raiders, to Kindle Love, Sow Discord and Madness — and the
   diplomatic Peace Treaty, Call to Arms, Sow Enmity and Turn Coat, Revelation and Dark Age for knowledge, and Flood, Tornado, Eruption, Plague
   Rats, Locust Swarm, Summon Beast and Unearth Ruin.

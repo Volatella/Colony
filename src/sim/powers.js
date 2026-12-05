@@ -10,6 +10,7 @@ import { statusOf, changeAttitude, sendAllies, recruitPrisoner } from './faction
 import { startFlood, startTornado, startEruption, startRats, startLocusts } from './catastrophes.js';
 import { spawnBeast, raiseRuin } from './wilds.js';
 import { lockReason, gainDomain } from './director.js';
+import { startExodus, generationTitle } from './legacy.js';
 
 export const CATEGORIES = [
   { id: 'grace', name: 'Grace', desc: 'Gifts and mercies' },
@@ -577,6 +578,14 @@ export const POWERS = [
     },
   },
   {
+    id: 'exodus', name: 'Exodus', icon: '⇶', cat: 'fate', cost: 40, target: 'none', kind: 'neutral',
+    desc: 'Stir restlessness in the colony: a band of pioneers leaves to found a daughter village. Those who part unhappy may become rivals.',
+    apply(sim) {
+      const r = startExodus(sim, true);
+      if (typeof r === 'string') return r;
+    },
+  },
+  {
     id: 'fertility', name: 'Fertility', icon: '✿', cat: 'fate', cost: 20, target: 'none', kind: 'miracle',
     desc: 'For five days, couples are far more likely to conceive.',
     apply(sim) {
@@ -618,6 +627,12 @@ export function usePower(sim, id, target = {}, free = false) {
 }
 
 export function directorTitle(sim) {
+  const base = baseTitle(sim);
+  const gen = generationTitle(sim);
+  return gen ? `${base}, ${gen}` : base;
+}
+
+function baseTitle(sim) {
   const { grace, wrath } = sim.director;
   const total = grace + wrath;
   if (total < 40) return 'The Silent Watcher';

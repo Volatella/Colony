@@ -26,6 +26,7 @@ import { towerVolley } from './combat.js';
 import { makeTech, knows } from './tech.js';
 import { makeDisasters, tickDisasters } from './catastrophes.js';
 import { placeRuins, tickWilds, dailyWilds, beastSlain } from './wilds.js';
+import { makeLegacy, register, addDeed, onChronicle, onDeath, dailyLegacy, heirloomBonus } from './legacy.js';
 import { dailyHusbandry, addLivestock, penCapacity, livestock } from './husbandry.js';
 import { dailyMarket, VALUE, reserveOf, wishesOf, hasMarket, ANIMAL_PRICE } from './market.js';
 import { makeDomains, makeGoal, SCENARIOS, favorCap, hourlyDirector } from './director.js';
@@ -62,7 +63,19 @@ export class Simulation {
     this.tech = makeTech();
     this.disasters = makeDisasters();
     this.artifacts = [];
-    this.onBeastSlain = (a) => beastSlain(this, a);
+    this.legacy = makeLegacy();
+    this.onBeastSlain = (a) => {
+      beastSlain(this, a);
+      const hero = this.world.getPawn(a.lastHitBy);
+      addDeed(this, hero, `Slew the ${SPECIES[a.species].name}`, 20);
+    };
+    this.onPawnDeath = (p) => {
+      if (p.faction === 'colony') onDeath(this, p);
+      else if (p.faction === 'raiders') {
+        const hero = this.world.getPawn(p.lastHitBy);
+        if (hero?.faction === 'colony') addDeed(this, hero, p.raidLeader ? `Struck down the warlord ${p.first}` : 'Slew a raider', p.raidLeader ? 8 : 1);
+      }
+    };
     // a separate stream so neighbours don't perturb world generation
     this.factions = makeFactions(new RNG((this.seed ^ 0x5f3759df) >>> 0));
     if (opts.storyteller) this.storyteller.mode = opts.storyteller;
@@ -133,6 +146,7 @@ export class Simulation {
     Object.assign(world.inventory, { wood: 70, meal: 20, grain: 25, berries: 10, herbs: 6, stone: 10 });
     for (const [k, n] of Object.entries(biome.start)) world.inventory[k] = (world.inventory[k] ?? 0) + n;
     for (const t of biome.startTech ?? []) if (!this.tech.known.includes(t)) this.tech.known.push(t);
+    for (const p of cols) register(this, p);
     electLeader(this);
     const land = { temperate: 'a land of deep forests', tundra: 'a cold, wind-scoured tundra', arid: 'a sun-baked steppe', marsh: 'a wet and misty fenland' }[this.options.biome];
     this.log(`${cols.length} settlers arrive in ${land} and name their camp ${this.colonyName}.`, 'info');
@@ -154,6 +168,7 @@ export class Simulation {
     const entry = { tick: this.tick, date: this.dateString(), text, kind, ref };
     this.chronicle.push(entry);
     if (this.chronicle.length > 600) this.chronicle.shift();
+    onChronicle(this, entry);
     for (const l of this.listeners) l(entry);
   }
   onLog(fn) {
@@ -232,6 +247,7 @@ export class Simulation {
     if (p.faction === 'allies') return chooseAllyJob(this, p);
     if (p.faction === 'prisoner') return choosePrisonerJob(this, p);
     if (p.faction === 'released') return leaveMapJob(this, p, 'Heading home');
+    if (p.faction === 'emigrant') return leaveMapJob(this, p, `Setting out for ${p.emigrantTo ?? 'a new home'}`);
     if (p.faction === 'colony') return chooseColonistJob(this, p);
     return jobWander(this, p);
   }
@@ -300,7 +316,7 @@ export class Simulation {
       // clothing and shelter keep out the cold; only shade and water help with heat
       // a hearth burning in the hut, and a fur parka, keep the worst of winter out
       const hearth = (shelter && this.colony.hearthLit ? 12 : 0) + (shelter && this.artifacts.includes('emberstone') ? 6 : 0);
-      const coat = (p.gear?.coat ? 14 : 0) + (p.gear?.clothes ? 4 : 0);
+      const coat = (p.gear?.coat ? 14 : 0) + (p.gear?.clothes ? 4 : 0) + heirloomBonus(p, 'warmth');
       const effCold = temp + 10 + heat + (shelter ? 16 : 0) + hearth + coat + (p.asleep || p.inBed ? 4 : 0);
       const effHeat = temp + heat * 0.5 - (shelter ? 7 : 0) - (world.terrain[i] <= T.WATER ? 8 : 0);
       p.feltTemp = effCold < 5 ? effCold : effHeat > 36 ? effHeat : temp;
@@ -466,6 +482,7 @@ export class Simulation {
     if (hasCondition(this, 'eclipse')) add('The sun has vanished', -8);
     if (hasCondition(this, 'ashfall')) add('Ash-choked sky', -4);
     if (p.gear?.clothes) add('Wearing fine clothes', 4);
+    if (p.heirloom) add(`Carries ${p.heirloom.name}`, 3);
     if (p.partner) {
       const o = this.world.getPawn(p.partner);
       if (o && !o.dead) add(p.spouse ? 'Married' : 'In a relationship', p.spouse ? 6 : 4);
@@ -524,6 +541,8 @@ export class Simulation {
     // the herds in the pens, and market day at the stall
     dailyHusbandry(this);
     dailyMarket(this);
+    // the families, their deeds and heirlooms, the history book and those who leave
+    dailyLegacy(this);
     // manhunting rages burn out
     for (const a of world.pawns) {
       if (a.manhunter && a.manhunterUntil && a.manhunterUntil < this.tick) a.manhunter = false;

@@ -40,6 +40,8 @@ export const THOUGHTS = {
   catharsis: { label: 'Catharsis', mood: 12, hours: 48 },
   newHome: { label: 'Found a new home', mood: 8, hours: 72 },
   traded: { label: 'Traded with a caravan', mood: 3, hours: 48 },
+  heirloom: { label: 'Received a family heirloom', mood: 6, hours: 72 },
+  kinLeft: { label: 'Kin left to found a new village', mood: -6, hours: 96 },
   tamedAnimal: { label: 'Tamed an animal', mood: 6, hours: 48 },
   marketDay: { label: 'Enjoyed market day', mood: 3, hours: 24 },
   wounded: { label: 'Recently wounded', mood: -4, hours: 24 },
@@ -232,6 +234,7 @@ export function workSpeed(p, skill) {
   if (p.hp < 70) s *= 0.5 + p.hp / 140;
   if (p.inspiredUntil && p.inspiredUntil > 0) s *= 1.5;
   if (p.child) s *= 0.4;
+  if (p.heirloom?.gear === 'tool') s *= 1.15;
   return s;
 }
 
@@ -308,6 +311,7 @@ export function kill(sim, p, cause) {
       else addThought(sim, o, 'colonistDied');
     }
   }
+  sim.onPawnDeath?.(p);
 }
 
 export function bedsFor(world) {

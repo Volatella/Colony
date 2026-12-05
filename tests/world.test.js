@@ -182,7 +182,7 @@ test('herds breed in spring and wolves follow the deer', () => {
 
 test('catastrophe powers exist and the storyteller can send them', () => {
   for (const id of ['flood', 'tornado', 'eruption', 'rats', 'locusts', 'beast', 'unearth']) assert.ok(POWERS.some((p) => p.id === id), id);
-  assert.equal(POWERS.length, 47);
+  assert.equal(POWERS.length, 48);
   const sim = new Simulation({ seed: 70, storyteller: 'ruin' });
   run(sim, 40 * TICKS_PER_DAY);
   assert.ok((sim.stats.catastrophes ?? 0) > 0, 'a cruel storyteller sends catastrophes');

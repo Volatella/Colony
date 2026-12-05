@@ -70,7 +70,7 @@ browsers block ES modules on `file://`.)
   expand your Favor, and devout settlers raise temples and, in time, a Great Temple.
 - **Scenarios and achievements**: play freely, or take on The Shepherd (twenty settlers in the
   Iron Age), Ascension (a Great Temple and fervent faith), The Adversary (ruin them without
-  striking anyone down) or Exodus (three winters in the frozen north). Twenty-four achievements
+  striking anyone down) or Exodus (three winters in the frozen north). Twenty-eight achievements
   carry over between games.
 - **Husbandry and trade**: settlers tame wild goats and wolves. Penned goats and chickens give
   milk and eggs, breed in summer and need fodder in winter, and a tamed wolf becomes a guard
@@ -87,6 +87,18 @@ browsers block ES modules on `file://`.)
   boats of squalls and boats carry the market's goods to distant neighbours. Squalls can capsize
   a boat and leave its crew swimming for shore. On the coast, raiders come by longboat, and the
   Leviathan rises from the deep to hunt the boats.
+- **The late game**: from the second year, the colony's story deepens.
+  - In the Iron Age the settlers raise wonders, each with a lasting effect: a Great Library,
+    a Great Granary, a Grand Hall, or a Great Beacon on the coast. You can inspire which one
+    they build next.
+  - Once three families each have two living members, their elders form a council of houses.
+    It votes each season on commandments, war and peace, wonders, festivals and exodus. You can
+    sway a vote. Bitter votes start feuds, and a marriage between the houses ends one.
+  - Four seasonal festivals are kept each year. The anniversaries of your miracles become holy
+    days.
+  - Your great deeds become myths, told around the fire. They shape how each settler sees you,
+    and you can dedicate a temple to one.
+  - When a scenario is won, or after ten years, the chronicle closes with a scored epilogue.
 - **Mods, scenarios and world codes**: the Mods menu installs JSON mods that add or change
   items, crops, buildings, creatures, lands, traits, technologies and scenarios. It checks each
   mod and says exactly what is wrong with a broken one. Two examples ship in `mods/`: Orchards

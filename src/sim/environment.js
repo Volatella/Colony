@@ -3,6 +3,7 @@ import {
   TICKS_PER_HOUR, TICKS_PER_DAY, DAYS_PER_SEASON, SEASON_TEMP, P, T, TERRAIN, BUILDINGS, ITEMS, CROPS, BIOMES,
 } from './defs.js';
 import { CROP_IDS, DIRS4 } from './world.js';
+import { wonderEffects } from './wonders.js';
 import { damage } from './pawn.js';
 
 export const WEATHER = {
@@ -325,9 +326,10 @@ export function dailySpoilage(sim) {
   if (temp < 0) return;
   const preserve = world.buildingsOf('storehouse').length > 0;
   const heat = temp > 28 ? 1.6 : 1;
+  const granary = wonderEffects.spoilage(sim);
   for (const k in world.inventory) {
     if (!ITEMS[k].perish || world.inventory[k] <= 0) continue;
-    const rate = (k === 'meal' ? 0.05 : ITEMS[k].keeps ? 0.012 : 0.03) * heat * (preserve ? 0.35 : 1);
+    const rate = (k === 'meal' ? 0.05 : ITEMS[k].keeps ? 0.012 : 0.03) * heat * (preserve ? 0.35 : 1) * granary;
     world.inventory[k] -= Math.floor(world.inventory[k] * rate + (sim.rng.chance(world.inventory[k] * rate % 1) ? 1 : 0));
     world.inventory[k] = Math.max(0, world.inventory[k]);
   }

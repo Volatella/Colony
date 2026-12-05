@@ -1,7 +1,7 @@
 // Legacy: the colony remembers. A registry of everyone who ever lived, the families (houses)
 // they founded and the renown of their deeds, heirlooms handed down the generations, a history
 // book written year by year, and daughter villages founded by those who leave.
-import { TICKS_PER_DAY, DAYS_PER_YEAR } from './defs.js';
+import { TICKS_PER_DAY, DAYS_PER_YEAR, BUILDINGS } from './defs.js';
 import { addThought } from './pawn.js';
 import { ERAS, eraOf } from './tech.js';
 
@@ -319,7 +319,8 @@ export function historyText(sim) {
   const out = [`THE CHRONICLE OF ${sim.colonyName.toUpperCase()}`, `As kept until ${sim.dateString()}.`, ''];
   for (const y of L.years) {
     out.push(`— Year ${y.year} —`, y.text);
-    for (const e of y.events.slice(0, 8)) out.push(`  · ${e}`);
+    // a Great Library keeps a fuller record
+    for (const e of y.events.slice(0, sim.world.buildingsOf('library').length ? 16 : 8)) out.push(`  · ${e}`);
     out.push('');
   }
   if (L.current) {
@@ -328,6 +329,22 @@ export function historyText(sim) {
   }
   out.push('THE GREAT HOUSES');
   for (const h of houses(sim).slice(0, 8)) out.push(`  House ${h.name}: ${h.members} members over ${h.gens} generation${h.gens === 1 ? '' : 's'}, renown ${h.renown}${h.living ? `, ${h.living} living` : ', none living'}.`);
+  const wonders = ['greattemple', 'library', 'granary', 'grandhall', 'beacon'].filter((w) => sim.world.buildingsOf(w).length);
+  if (wonders.length) {
+    out.push('', 'WONDERS OF THE AGE');
+    for (const w of wonders) out.push(`  The ${BUILDINGS[w].name}.`);
+  }
+  const C = sim.council;
+  if (C?.decisions.length) {
+    out.push('', 'THE COUNCIL OF HOUSES');
+    for (const d of C.decisions.slice(-12)) out.push(`  ${sim.dateString(d.tick).replace(/ ·.*$/, '')}: House ${d.house} proposed ${d.text}. ${d.passed ? 'Carried' : 'Rejected'}, ${d.tally}.`);
+    for (const f of C.feuds) out.push(`  House ${f.a} and House ${f.b} are at feud.`);
+  }
+  const myths = (sim.lore?.myths ?? []).filter((m) => m.tellings > 0);
+  if (myths.length) {
+    out.push('', 'TALES OF THE DIRECTOR');
+    for (const m of myths) out.push(`  “${m.title}” — ${m.text} Told ${m.tellings} time${m.tellings === 1 ? '' : 's'}; ${m.believers} believe it.${m.holy && m.kind === 'miracle' ? ` Kept as ${m.holy}.` : ''}`);
+  }
   if (L.heirlooms.length) {
     out.push('', 'HEIRLOOMS');
     for (const h of L.heirlooms) {

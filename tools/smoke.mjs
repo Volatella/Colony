@@ -107,6 +107,29 @@ await step('pause', async () => {
   if (await page.evaluate(() => window.game.speed !== 0)) await page.keyboard.press(' ');
   if (await page.locator('#paused').isHidden()) throw new Error('pause indicator not shown');
 });
+await step('late game', async () => {
+  // leap to the second year in the Iron Age, with a myth to tell and wonders on offer
+  await page.evaluate(async () => {
+    const sim = window.game.sim;
+    const { TECHS } = await import('./src/sim/tech.js');
+    for (const t of TECHS) if (!sim.tech.known.includes(t.id)) sim.tech.known.push(t.id);
+    sim.director.unlimited = true;
+    const { usePower } = await import('./src/sim/powers.js');
+    usePower(sim, 'manna', { tile: sim.world.idx(sim.world.center.x, sim.world.center.y) });
+    sim.tick += 41 * 1440;
+  });
+  await page.keyboard.press('c');
+  await page.waitForTimeout(400);
+  const txt = await page.locator('#tab-colony').innerText();
+  if (!/wonders/i.test(txt)) throw new Error('no Wonders section in the late game');
+  await page.click('[data-action="inspire"]');
+  await page.keyboard.press('g');
+  await page.waitForTimeout(300);
+  await page.click('[data-action="epilogue"]');
+  if (await page.locator('.dialog.epilogue').isHidden()) throw new Error('the epilogue did not open');
+  await page.click('[data-action="epilogue-close"]');
+  await page.keyboard.press('4');
+});
 await step('world code', async () => {
   const code = await page.evaluate(() => import('./src/sim/share.js').then((m) => m.worldCodeOf(window.game.sim)));
   const before = await page.evaluate(() => [window.game.sim.colonyName, window.game.sim.options.scenarioDef?.name, window.game.sim.options.mods.length]);

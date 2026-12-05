@@ -168,6 +168,23 @@ export const BUILDINGS = {
     name: 'Lighthouse', w: 2, h: 2, cost: { stone: 50, wood: 15 }, work: 700, flammable: false, tech: 'navigation', light: 9,
     color: '#d8d0c0', roof: '#b03a2a', desc: 'Its beacon warns the boats of squalls in time to run for harbour, and guides voyages home.',
   },
+  // wonders of the late game (wonders.js): raised one at a time, each with a lasting effect
+  library: {
+    name: 'Great Library', w: 4, h: 3, cost: { stone: 120, wood: 80, iron: 10 }, work: 3000, research: true, wonder: true, era: 2, flammable: false, light: 4,
+    color: '#b8a888', roof: '#5a6a8a', desc: 'A hall of scrolls and slates. All research is half again as fast, and the history book records more.',
+  },
+  granary: {
+    name: 'Great Granary', w: 4, h: 3, cost: { stone: 140, wood: 60 }, work: 2600, storage: 800, preserve: true, wonder: true, era: 2, flammable: false,
+    color: '#a89068', roof: '#7a5a3a', desc: 'Vaulted stone bins on raised floors. Food spoils half as fast, and in a famine its reserve is opened to all.',
+  },
+  grandhall: {
+    name: 'Grand Hall', w: 4, h: 4, cost: { stone: 150, wood: 90, iron: 20 }, work: 3400, joy: true, warmth: 6, light: 6, wonder: true, era: 2, flammable: false,
+    color: '#9a7a58', roof: '#7a2a2a', desc: 'A great timbered hall on stone footings. Every settler takes pride in it; the council of houses sits here, and festivals are held under its roof.',
+  },
+  beacon: {
+    name: 'Great Beacon', w: 2, h: 2, cost: { stone: 140, iron: 15, wood: 40 }, work: 2400, wonder: true, era: 2, flammable: false, light: 12, coastal: true,
+    color: '#d8d0b8', roof: '#e8b040', desc: 'A tower of fire on the shore, seen for leagues. Squalls and voyages take far fewer boats, and sea raiders are spotted long before they land.',
+  },
   grave: {
     name: 'Grave', w: 1, h: 1, cost: {}, work: 50, flammable: false, color: '#5a5048', desc: 'Here lies a settler.',
   },

@@ -272,6 +272,10 @@ export const ACHIEVEMENTS = [
   { id: 'harbour', name: 'Harbour Town', icon: '⚓', desc: 'Keep three boats at once.', check: (s) => (s.seas?.boats.length ?? 0) >= 3 },
   { id: 'fishers', name: 'Fishers of the Deep', icon: '⋈', desc: 'Land 400 fish from the boats.', check: (s) => (s.seas?.catch ?? 0) >= 400 },
   { id: 'seaslayer', name: 'Slayer of the Deep', icon: '𝔏', desc: 'Kill the Leviathan.', check: (s) => (s.stats.leviathans ?? 0) > 0 },
+  { id: 'wonder', name: 'Wonder of the Age', icon: '♖', desc: 'Raise a Great Library, Granary, Hall or Beacon.', check: (s) => (s.stats.wonders ?? 0) >= 1 },
+  { id: 'council', name: 'The Elders Speak', icon: '⚖', desc: 'A council of houses votes on its first proposal.', check: (s) => (s.stats.councilVotes ?? 0) >= 1 },
+  { id: 'festive', name: 'A Year of Feasts', icon: '♫', desc: 'Keep eight festivals in one colony.', check: (s) => (s.lore?.festivals ?? 0) >= 8 },
+  { id: 'mythic', name: 'Made Myth', icon: '✶', desc: 'Your deeds are told around the fire ten times.', check: (s) => (s.stats.talesTold ?? 0) >= 10 },
   { id: 'green', name: 'Water in the Desert', icon: '≈', desc: 'Irrigate fifty field tiles on the arid steppe.', check: (s) => s.options.biome === 'arid' && (s.stats.ditches ?? 0) >= 50 },
 ];
 

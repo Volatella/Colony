@@ -244,3 +244,12 @@ label.range input { flex: 1; }
 .dialog .row button { margin-top: 6px; }
 .dialog .linkish { background: none; border: none; color: var(--gold); padding: 0; cursor: pointer; text-decoration: underline; }
 .dialog code { background: #262c3c; border-radius: 3px; padding: 0 3px; }
+
+/* late game */
+.proposal { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; margin: 6px 0; font-size: 12px; }
+.proposal .row-btns { display: flex; gap: 6px; margin-top: 6px; }
+.proposal .row-btns button { flex: 1; }
+.divine { color: #c8a8ff; }
+.dialog.epilogue { max-width: 560px; }
+.dialog.epilogue p { line-height: 1.5; }
+.dialog.epilogue .grid2 { margin-top: 10px; }

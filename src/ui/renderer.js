@@ -772,6 +772,112 @@ export class Renderer {
           g.fill();
           break;
         }
+        case 'library': {
+          // a long colonnaded hall with a slate roof and lit windows
+          g.fillStyle = 'rgba(0,0,0,0.3)';
+          g.fillRect(X + 2, Y + 4, Wd, Ht);
+          g.fillStyle = '#9a9280';
+          g.fillRect(X, Y + 3, Wd, Ht - 3);
+          g.fillStyle = d.roof;
+          g.fillRect(X - 1, Y, Wd + 2, Ht / 2);
+          g.fillStyle = shade(d.roof, 25);
+          g.fillRect(X - 1, Y + Ht / 2 - 2, Wd + 2, 2);
+          for (let k = 0; k < 7; k++) {
+            const px = X + 3 + (k * (Wd - 8)) / 6;
+            g.fillStyle = '#ece4d0';
+            g.fillRect(px, Y + Ht / 2, 2.5, Ht / 2 - 3);
+          }
+          const lamp = this.darkness() > 0.2 ? 0.8 : 0.35;
+          g.fillStyle = `rgba(255,220,140,${lamp})`;
+          for (let k = 0; k < 6; k++) g.fillRect(X + 6 + (k * (Wd - 12)) / 5, Y + Ht / 2 + 4, 2, 3);
+          g.fillStyle = '#d8d0b8';
+          g.fillRect(X + Wd / 2 - 4, Y + Ht - 4, 8, 4);
+          break;
+        }
+        case 'granary': {
+          // three domed stone bins on a raised floor
+          g.fillStyle = 'rgba(0,0,0,0.3)';
+          g.fillRect(X + 2, Y + 5, Wd, Ht - 2);
+          g.fillStyle = '#7a6a50';
+          g.fillRect(X, Y + Ht - 8, Wd, 7);
+          for (let k = 0; k < 3; k++) {
+            const cx = X + Wd / 6 + (k * Wd) / 3;
+            g.fillStyle = d.color;
+            g.fillRect(cx - 7, Y + 8, 14, Ht - 15);
+            g.fillStyle = d.roof;
+            g.beginPath();
+            g.arc(cx, Y + 9, 7, Math.PI, 0);
+            g.fill();
+            g.fillStyle = shade(d.color, -25);
+            g.fillRect(cx - 2, Y + Ht - 14, 4, 6);
+          }
+          break;
+        }
+        case 'grandhall': {
+          // a great timbered hall with a high roof and banners
+          g.fillStyle = 'rgba(0,0,0,0.3)';
+          g.fillRect(X + 3, Y + 4, Wd, Ht);
+          g.fillStyle = '#8a8478';
+          g.fillRect(X, Y + Ht - 10, Wd, 10);
+          g.fillStyle = d.color;
+          g.fillRect(X + 2, Y + 6, Wd - 4, Ht - 14);
+          g.fillStyle = d.roof;
+          g.beginPath();
+          g.moveTo(X - 2, Y + Ht / 2);
+          g.lineTo(X + Wd / 2, Y - 6);
+          g.lineTo(X + Wd + 2, Y + Ht / 2);
+          g.closePath();
+          g.fill();
+          g.fillStyle = shade(d.roof, 30);
+          g.fillRect(X + Wd / 2 - 1, Y - 6, 2, Ht / 2 + 6);
+          for (const bx of [X + 6, X + Wd - 10]) {
+            g.fillStyle = '#5a3a20';
+            g.fillRect(bx + 1, Y - 10, 1.5, 14);
+            g.fillStyle = '#c8a040';
+            const wave = Math.sin(t * 3 + bx) * 1.5;
+            g.fillRect(bx + 2.5, Y - 10, 5 + wave, 4);
+          }
+          const warm = this.darkness() > 0.2 ? 0.85 : 0.4;
+          g.fillStyle = `rgba(255,200,120,${warm})`;
+          g.fillRect(X + Wd / 2 - 3, Y + Ht - 9, 6, 7);
+          break;
+        }
+        case 'beacon': {
+          const cx = X + Wd / 2;
+          g.fillStyle = 'rgba(0,0,0,0.3)';
+          g.beginPath();
+          g.ellipse(cx + 3, Y + Ht - 2, Wd / 2 + 2, 5, 0, 0, Math.PI * 2);
+          g.fill();
+          // a tall stone tower crowned with fire
+          g.fillStyle = d.color;
+          g.beginPath();
+          g.moveTo(cx - 10, Y + Ht - 1);
+          g.lineTo(cx + 10, Y + Ht - 1);
+          g.lineTo(cx + 6, Y - 22);
+          g.lineTo(cx - 6, Y - 22);
+          g.closePath();
+          g.fill();
+          g.fillStyle = shade(d.color, -30);
+          for (let k = 0; k < 4; k++) g.fillRect(cx - 8 + k, Y + Ht - 8 - k * 9, 16 - k * 2, 2);
+          g.fillStyle = '#5a5048';
+          g.fillRect(cx - 8, Y - 26, 16, 5);
+          const flick = Math.sin(t * 9 + b.id) * 2;
+          g.fillStyle = 'rgba(255,170,60,0.95)';
+          g.beginPath();
+          g.moveTo(cx - 6, Y - 26);
+          g.quadraticCurveTo(cx + flick, Y - 42, cx + 6, Y - 26);
+          g.fill();
+          g.fillStyle = 'rgba(255,240,170,0.9)';
+          g.beginPath();
+          g.moveTo(cx - 3, Y - 26);
+          g.quadraticCurveTo(cx - flick, Y - 35, cx + 3, Y - 26);
+          g.fill();
+          g.fillStyle = `rgba(255,190,90,${0.12 + 0.05 * Math.sin(t * 5)})`;
+          g.beginPath();
+          g.arc(cx, Y - 28, 26, 0, Math.PI * 2);
+          g.fill();
+          break;
+        }
         case 'well': {
           g.fillStyle = 'rgba(0,0,0,0.3)';
           g.beginPath();

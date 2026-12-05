@@ -10,7 +10,10 @@ nurture it into a thriving town, test it with hardship, or bring it to ruin.
 
 ## Playing
 
-The game is plain HTML + JavaScript (ES modules), no build step. Serve the folder and open it:
+**Play online:** <https://volatella.github.io/colony/> — rebuilt automatically on every push to
+`main`. If a new version lands while you're playing, a banner offers to autosave and reload.
+
+To run it locally instead: the game is plain HTML + JavaScript (ES modules), no build step. Serve the folder and open it:
 
 ```bash
 python3 -m http.server 8080

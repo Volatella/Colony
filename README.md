@@ -21,7 +21,8 @@ browsers block ES modules on `file://`.)
 
 **Controls:** drag or WASD to pan · mouse wheel to zoom · <kbd>Space</kbd> pause ·
 <kbd>1</kbd>–<kbd>4</kbd> speed · click to inspect · <kbd>Esc</kbd> cancel a power ·
-<kbd>Shift</kbd>+click to cast a power repeatedly · <kbd>F</kbd> follow the selected settler.
+<kbd>Shift</kbd>+click to cast a power repeatedly · <kbd>F</kbd> follow the selected settler ·
+<kbd>I</kbd> <kbd>C</kbd> <kbd>O</kbd> <kbd>T</kbd> <kbd>G</kbd> <kbd>L</kbd> switch side tabs · <kbd>M</kbd> mute · <kbd>?</kbd> help.
 
 ## What's simulated
 
@@ -68,6 +69,11 @@ browsers block ES modules on `file://`.)
   Iron Age), Ascension (a Great Temple and fervent faith), The Adversary (ruin them without
   striking anyone down) or Exodus (three winters in the frozen north). Fifteen achievements
   carry over between games.
+- **Sound and seasons**: procedural audio with no asset files (wind, rain, birdsong, crickets,
+  and cues for births, deaths, raids and every power). Trees blossom, turn gold and lose their
+  leaves, chimneys smoke on cold evenings and buildings rise from scaffolding.
+- **Gentle onboarding**: hint cards appear the first time each system matters, and a help
+  overlay (<kbd>?</kbd>) explains the controls.
 - **47 Director powers** across Grace, Nature, Wrath and Fate — from Blessing, Manna and
   Resurrection to Meteor, Plague, Earthquake and Raiders, to Kindle Love, Sow Discord and Madness — and the
   diplomatic Peace Treaty, Call to Arms, Sow Enmity and Turn Coat, Revelation and Dark Age for knowledge, and Flood, Tornado, Eruption, Plague
@@ -80,6 +86,7 @@ browsers block ES modules on `file://`.)
 ```bash
 npm test          # headless simulation tests (Node 20+)
 npm run soak      # balance soak: several seeds for 40 days
+npm run smoke     # browser smoke test with Playwright: fails on any console error
 ```
 
 The simulation (`src/sim/`) has no DOM dependencies and runs headless; the browser layer is

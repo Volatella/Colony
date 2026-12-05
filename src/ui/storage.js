@@ -41,7 +41,7 @@ export function deleteSlot(slot) {
   store?.removeItem(PREFIX + 'meta.' + slot);
 }
 
-const DEFAULT_SETTINGS = { autosave: true, pauseOnEvents: true, eventCards: true };
+const DEFAULT_SETTINGS = { autosave: true, pauseOnEvents: true, eventCards: true, sound: true, volume: 0.6, tutorial: true };
 export function getSettings() {
   try {
     return { ...DEFAULT_SETTINGS, ...JSON.parse(ls()?.getItem(PREFIX + 'settings') ?? '{}') };

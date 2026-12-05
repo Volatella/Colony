@@ -9,6 +9,7 @@ import { COMMANDMENTS, COMMANDMENT_COST, issueCommandment, leaderOf, backstoryOf
 import { statusOf, STATUS_LABEL, attitudeColor, factionById } from '../sim/factions.js';
 import { TECHS, ERAS, TECH_BY_ID, eraOf, available, setFocus, ERA_GATE } from '../sim/tech.js';
 import { listSaves, saveToSlot, loadFromSlot, deleteSlot, getSettings, setSettings, getAchievements, setAchievements } from './storage.js';
+import { HELP_HTML } from './tutorial.js';
 import { lockReason, tierOf, domainLevel, DOMAIN_XP, ROMAN, SCENARIOS, goalProgress, FAITH_MILESTONES, avgFaith, ACHIEVEMENTS, newAchievements, bestTemple } from '../sim/director.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -38,6 +39,8 @@ export class UI {
     document.querySelectorAll('#speed button').forEach((b) => b.addEventListener('click', () => this.game.setSpeed(+b.dataset.speed)));
     document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => this.setTab(b.dataset.tab)));
     $('#menu-btn').addEventListener('click', () => this.showMenu());
+    $('#help-btn')?.addEventListener('click', () => this.toggleHelp());
+    $('#mute-btn')?.addEventListener('click', () => this.toggleMute());
     // delegated clicks
     document.body.addEventListener('click', (e) => {
       const el = e.target.closest('[data-action]');
@@ -73,6 +76,7 @@ export class UI {
         }
       } else if (a === 'card-close') this.closeCard();
       else if (a === 'menu-tab') this.showMenuTab(el.dataset.tab);
+      else if (a === 'help-close') this.toggleHelp(false);
       else if (a === 'slot-save') {
         try {
           saveToSlot(el.dataset.slot, this.sim);
@@ -113,7 +117,11 @@ export class UI {
   }
 
   attach(sim) {
-    sim.onLog((e) => this.toast(e));
+    sim.onLog((e) => {
+      this.toast(e);
+      this.game.audio?.onLog(e);
+      this.tutorial?.onLog(e);
+    });
     this.buildPowers();
     this.renderChronicle(true);
     this.select(null);
@@ -184,6 +192,7 @@ export class UI {
     if (power.target === 'none') {
       const err = usePower(this.sim, id, {});
       if (err) this.flashHint(err);
+      else this.game.audio?.power(power);
       this.update(true);
       return;
     }
@@ -220,6 +229,7 @@ export class UI {
       this.flashHint(err);
       return;
     }
+    this.game.audio?.power(power);
     if (!this.game.shiftHeld) this.disarm();
     this.update(true);
   }
@@ -227,6 +237,7 @@ export class UI {
   castOn(id, pawnId) {
     const err = usePower(this.sim, id, { pawn: pawnId });
     if (err) this.flashHint(err);
+    else this.game.audio?.power(POWER_BY_ID[id]);
     this.update(true);
   }
 
@@ -297,6 +308,13 @@ export class UI {
       el.textContent = d.unlimited ? '' : ROMAN[domainLevel(sim, el.dataset.domain)];
     });
     document.querySelectorAll('#speed button').forEach((b) => b.classList.toggle('active', +b.dataset.speed === this.game.speed));
+    const paused = this.game.speed === 0 && $('#modal').hidden;
+    $('#paused').hidden = !paused;
+    const mute = $('#mute-btn');
+    if (mute) {
+      mute.textContent = this.settings.sound ? '🔊' : '🔇';
+      mute.title = this.settings.sound ? 'Mute (M)' : 'Unmute (M)';
+    }
     document.querySelectorAll('.power:not(.cmd)').forEach((b) => {
       const p = POWER_BY_ID[b.dataset.id];
       const cost = powerCost(sim, p);
@@ -532,6 +550,7 @@ export class UI {
     if (!fresh.length) return;
     this.achieved = [...this.achieved, ...fresh.map((a) => a.id)];
     setAchievements(this.achieved);
+    if (fresh.length) this.game.audio?.stinger('achievement');
     for (const a of fresh) this.achievementToast(`${a.icon} Achievement: <b>${esc(a.name)}</b> — ${esc(a.desc)}`);
   }
 
@@ -846,8 +865,12 @@ export class UI {
       body = `<label class="check"><input type="checkbox" id="set-autosave" ${st.autosave ? 'checked' : ''}> Autosave every in-game day</label>
         <label class="check"><input type="checkbox" id="set-cards" ${st.eventCards ? 'checked' : ''}> Show cards for major events</label>
         <label class="check"><input type="checkbox" id="set-pause" ${st.pauseOnEvents ? 'checked' : ''}> Pause when an event card appears</label>
+        <label class="check"><input type="checkbox" id="set-sound" ${st.sound ? 'checked' : ''}> Sound</label>
+        <label class="range">Volume <input type="range" id="set-volume" min="0" max="1" step="0.05" value="${st.volume}"></label>
+        <label class="check"><input type="checkbox" id="set-tutorial" ${st.tutorial ? 'checked' : ''}> Show tutorial hints</label>
+        <button id="set-reset-tutorial" class="small">Replay tutorial hints</button>
         <h4>Controls</h4><p class="small muted">Drag or WASD to pan · Wheel to zoom · <kbd>Space</kbd> pause · <kbd>1</kbd>–<kbd>4</kbd> speed · <kbd>Esc</kbd> cancel ·
-        <kbd>Shift</kbd>+click to cast repeatedly · <kbd>F</kbd> follow · Click the minimap to jump · Click settlers in the top bar or the chronicle to find them</p>`;
+        <kbd>Shift</kbd>+click to cast repeatedly · <kbd>F</kbd> follow · <kbd>I</kbd> <kbd>C</kbd> <kbd>O</kbd> <kbd>T</kbd> <kbd>G</kbd> <kbd>L</kbd> side tabs · <kbd>M</kbd> mute · <kbd>?</kbd> help · Click the minimap to jump · Click settlers in the top bar or the chronicle to find them</p>`;
     }
     m.innerHTML = `<div class="dialog"><h1>✦ Providence</h1><div class="tag">A colony that lives by its own will — and a Director who watches over it.</div>
       ${tabs}${body}${first ? '' : '<button style="margin-top:12px;width:100%" id="opt-cancel">Return to the world</button>'}</div>`;
@@ -879,12 +902,43 @@ export class UI {
       m.hidden = true;
       if (this.menuResume) this.game.setSpeed(this.menuResume);
     });
-    for (const [id, key] of [['#set-autosave', 'autosave'], ['#set-cards', 'eventCards'], ['#set-pause', 'pauseOnEvents']]) {
+    for (const [id, key] of [['#set-autosave', 'autosave'], ['#set-cards', 'eventCards'], ['#set-pause', 'pauseOnEvents'], ['#set-sound', 'sound'], ['#set-tutorial', 'tutorial']]) {
       $(id)?.addEventListener('change', (e) => {
         this.settings[key] = e.target.checked;
         setSettings(this.settings);
+        this.game.audio?.applyVolume();
       });
     }
+    $('#set-volume')?.addEventListener('input', (e) => {
+      this.settings.volume = +e.target.value;
+      setSettings(this.settings);
+      this.game.audio?.applyVolume();
+    });
+    $('#set-reset-tutorial')?.addEventListener('click', () => {
+      this.tutorial?.reset();
+      this.flashHint('Tutorial hints will appear again.');
+    });
+  }
+
+  saveSettings() {
+    setSettings(this.settings);
+  }
+
+  toggleMute() {
+    this.settings.sound = !this.settings.sound;
+    setSettings(this.settings);
+    this.game.audio?.start();
+    this.game.audio?.applyVolume();
+    this.updateTopbar();
+  }
+
+  toggleHelp(show) {
+    const el = $('#help');
+    const open = show ?? el.hidden;
+    if (open) {
+      el.innerHTML = `<div class="dialog help">${HELP_HTML}</div>`;
+      el.hidden = false;
+    } else el.hidden = true;
   }
 
   showMenu() {

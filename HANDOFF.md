@@ -42,7 +42,10 @@ This file is the single source of truth for continuing development across sessio
 | `src/ui/renderer.js` | Canvas renderer (cached terrain layer, sprites, lighting, weather, effects). |
 | `src/ui/ui.js` | DOM panels: powers, commandments, inspector, colony overview, chronicle, menu, event cards. |
 | `src/ui/minimap.js`, `src/ui/storage.js` | Minimap; localStorage save slots and settings. |
+| `src/ui/audio.js` | `SoundEngine`: procedural WebAudio ambience (wind, rain, drone, birds, crickets), log stingers, power sounds. No asset files. |
+| `src/ui/tutorial.js` | `Tutorial` hint cards (`STEPS`, remembered in localStorage) and the `HELP_HTML` overlay. |
 | `tools/soak.mjs` | Balance soak: `node tools/soak.mjs [days] [storyteller] [seeds]`. |
+| `tools/smoke.mjs` | Browser smoke test (`npm run smoke [seconds] [shot.png]`): serves the game, starts a world, presses tab keys, help, mute, casts a power, pauses; exits 1 on any console error. |
 | `src/main.js` | Game loop, camera, input. |
 
 Time: 1 tick = 1 game minute; 24 h days; 10-day seasons; 40-day years. Speeds run 20/60/180/480 ticks per second.
@@ -62,7 +65,8 @@ Visual-only events go in `sim.effects`; narrative goes through `sim.log(text, ki
 | 5 | Economy & technology: research eras, tech tree, bakery, well, smithy, tavern, fishing, parkas, hearths | ✅ Done |
 | 6 | World, biomes & catastrophes: four biomes, floods, tornadoes, ash winter, rats, locusts, ruins, relics, legendary beasts, ecology | ✅ Done |
 | 7 | Director progression & goals: domains and power tiers, faith milestones, temples, scenarios, achievements | ✅ Done |
-| 8 | Sound, art & onboarding | ⏳ Next |
+| 8 | Sound, art & onboarding: procedural audio, seasonal trees, construction stages, smoke, foam, tutorial, help, shortcuts | ✅ Done |
+| 9 | Husbandry, cloth & trade: taming and pens, flax and looms, a market, irrigation | ⏳ Next |
 
 ### Phase 3 summary (`src/sim/society.js`)
 
@@ -228,6 +232,44 @@ Visual-only events go in `sim.effects`; narrative goes through `sim.log(text, ki
   stores unlocked ids in localStorage (`getAchievements`/`setAchievements`) and shows a toast at
   the top of the screen.
 
+### Phase 8 summary (`src/ui/audio.js`, `src/ui/tutorial.js`)
+
+- **Procedural audio** (`SoundEngine`, created in `main.js` as `game.audio`):
+  - The context starts on the first pointer or key press.
+  - Looping noise layers make wind (stronger in snow, storms and winter) and rain. A low drone
+    deepens at night. There is birdsong on warm-season days and crickets on summer and autumn
+    nights.
+  - Layers duck while paused.
+  - `onLog` maps chronicle entries to stingers (birth, death, raid horn, catastrophe rumble,
+    victory, defeat, good news), rate-limited per kind. Achievements chime.
+  - `power(p)` plays a sound per category: a grace chord, a nature whoosh, a wrath thunderclap,
+    a fate arpeggio.
+  - Settings: Sound on/off and Volume (`settings.sound`, `settings.volume`). The 🔊 button in
+    the top bar or <kbd>M</kbd> mutes.
+- **Art** (`renderer.js`):
+  - Deciduous trees change with the season: spring blossom, summer green, three autumn tints
+    (from day 3 of autumn) and bare branching winter trees. Pines get a frosted tint in winter.
+    Arid winters stay green.
+  - Construction goes through stages: blueprint with stakes, then foundation and timber posts,
+    then cross-braced scaffolding and rising walls (`drawConstruction`).
+  - Chimney smoke (`drawSmoke`) rises from warm workplaces always, and from homes when it is
+    cold or evening. It drifts with the wind.
+  - Water tiles next to land have shoreline foam in the cached terrain layer.
+  - Fixed a negative-radius `arc` crash: effect age is clamped in `drawEffects`.
+- **Onboarding**:
+  - Ten hint cards (welcome, powers, inspecting, first power, shrine, raid, death, tech, goals,
+    world). Each appears once, when its moment comes (time-based `when` or chronicle-based
+    `log`).
+  - "Hide hints" turns them off (`settings.tutorial`). Settings → "Replay tutorial hints"
+    resets them.
+  - The **?** button or <kbd>?</kbd> opens a help overlay with controls and systems.
+- **Polish**:
+  - Tab shortcuts: <kbd>I</kbd> Inspect, <kbd>C</kbd> Colony, <kbd>O</kbd> World, <kbd>T</kbd>
+    Tech, <kbd>G</kbd> Goals, <kbd>L</kbd> Chronicle.
+  - A pulsing "Paused" badge above the minimap.
+  - Tab tooltips show their keys.
+- **No simulation changes**: tests (53) and balance are unchanged.
+
 ### Known issues / balance notes
 
 - Cold snaps are mostly solved by hearths and parkas. A colony that loses its hunters before
@@ -243,36 +285,53 @@ Visual-only events go in `sim.effects`; narrative goes through `sim.log(text, ki
 - A wolf pack in the first ten days can still wipe out a young colony (seed 10).
 - Early famine in some seeds (seed 2), before the first harvest.
 
-## Next phase: 8 — Sound, art & onboarding
+## Next phase: 9 — Husbandry, cloth & trade
 
-- **Procedural audio** (`src/ui/audio.js`, WebAudio only, no asset files):
-  - Ambience that follows weather, time of day and season: wind, rain, birds by day, crickets
-    at night, a crackling fire near the camera.
-  - Stingers for log kinds: birth, death, raid horn, divine chime, victory and defeat.
-  - A power-cast sound per category.
-  - Mute and volume in Settings, stored in `getSettings`. Start the audio context only after
-    the first user gesture.
-- **Art pass**:
-  - Richer settler sprites: walking bob, carried items, hair styles.
-  - Building construction stages (scaffold → walls → roof).
-  - Smoke from chimneys and campfires.
-  - Seasonal tree colours (autumn leaves, bare winter trees).
-  - Shoreline foam.
-  - Clearer selection rings.
-- **Onboarding**: an optional tutorial on the first run. A short sequence of hint cards
-  anchored to UI elements: what the Director is, Favor, casting a power, the inspector, the
-  storyteller, goals. Dismissable, and remembered in localStorage. Also a "?" help overlay
-  listing controls and systems.
-- **Polish**: keyboard shortcuts for tabs; a pause indicator; a speed readout; tooltips for
-  every stat; a final pass on the README with screenshots.
-- **Tests**: keep `src/sim` headless. Audio and tutorial are UI-only, so add a Playwright smoke
-  script under `tools/` that loads the page, clicks through the tutorial and asserts no console
-  errors.
+The colony's economy is still only food, wood, stone and iron. Phase 9 adds animals that
+settlers keep, a textile chain, a market and a fix for the arid steppe.
+
+- **Taming & husbandry** (new `src/sim/husbandry.js`):
+  - Settlers with Animals skill (or a new `handling` use of an existing skill) can tame wild
+    deer, boar or wolves. Tamed wolves become guard dogs that join fights.
+  - New species: goats and chickens arrive with caravans or the "Call the Herd" power.
+  - Pen building (fenced area). Penned animals breed slowly and yield milk (food) and eggs, or
+    are slaughtered for meat in a famine.
+  - Animals need feeding in winter (hay from grain).
+- **Flax & cloth**:
+  - A flax crop. A loom building (Tech: *Weaving*, bronze era) turns flax into cloth, and cloth
+    and hides into clothing.
+  - Clothing quality affects mood ("Wearing fine clothes") and cold resistance, alongside
+    parkas.
+- **Market**:
+  - A market stall building. Caravans trade there automatically. Surplus is sold for "silver",
+    a new item, and silver buys what the colony lacks (`sim.colony` demand flags).
+  - The Director's "Trade Caravan" power fills the stall.
+  - Faction attitude changes prices.
+- **Irrigation**: an *Irrigation* tech. Settlers dig ditches from water to fields, and
+  irrigated fields ignore drought. Millet is a new drought-hardy crop for arid.
+- **UI**:
+  - Animal inspector: tameness, owner, products.
+  - Pens drawn with fences.
+  - Loom and market sprites.
+  - The Colony tab lists livestock.
+- **Tests**:
+  - Taming succeeds with skill.
+  - Pens breed.
+  - The loom makes cloth.
+  - The market trades surplus for silver.
+  - Irrigated fields survive drought.
+  - Save and load keep tamed animals.
+- **Balance**:
+  - Arid should come up to about 7.5 at day 40 (20 seeds).
+  - Temperate and tundra should not drop.
+- **Check**: run `npm run smoke` after UI changes.
 
 ## Later phases (outline)
 
 5. **Economy & technology** — done (taming/herding, flax and a market stall are still open).
 6. **World & catastrophes** — done.
 7. **Director progression** — done.
-8. **Sound, art & onboarding** — procedural WebAudio ambience and stingers, richer sprites,
-   tutorial.
+8. **Sound, art & onboarding** — done.
+9. **Husbandry, cloth & trade** — see above.
+10. **Legacy** — dynasties and family trees, heirlooms, a colony history book export,
+    multi-generation Director titles, and a second settlement founded by an exodus.

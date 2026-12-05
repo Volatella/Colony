@@ -26,6 +26,8 @@
       <span class="val"></span>
     </div>
     <div id="director-title" class="chip"></div>
+    <button id="mute-btn" title="Mute (M)">🔊</button>
+    <button id="help-btn" title="Help (?)">?</button>
     <button id="menu-btn" title="Menu">☰</button>
   </header>
   <main>
@@ -39,15 +41,16 @@
       <div id="toasts"></div>
       <div id="hint"></div>
       <div id="banner" hidden></div>
+      <div id="paused" hidden>❚❚ Paused · Space to resume</div>
     </div>
     <aside id="side">
       <nav class="tabs">
-        <button data-tab="inspect" class="active">Inspect</button>
-        <button data-tab="colony">Colony</button>
-        <button data-tab="world">World</button>
-        <button data-tab="tech">Tech</button>
-        <button data-tab="goals">Goals</button>
-        <button data-tab="chronicle">Chronicle</button>
+        <button data-tab="inspect" class="active" title="Inspect (I)">Inspect</button>
+        <button data-tab="colony" title="Colony (C)">Colony</button>
+        <button data-tab="world" title="World (O)">World</button>
+        <button data-tab="tech" title="Tech (T)">Tech</button>
+        <button data-tab="goals" title="Goals (G)">Goals</button>
+        <button data-tab="chronicle" title="Chronicle (L)">Chronicle</button>
       </nav>
       <section id="tab-inspect" class="tab active"></section>
       <section id="tab-colony" class="tab"></section>
@@ -58,6 +61,7 @@
     </aside>
   </main>
   <div id="modal" hidden></div>
+  <div id="help" hidden></div>
   <div id="tooltip" hidden></div>
   <script type="module" src="src/main.js"></script>
 </body>

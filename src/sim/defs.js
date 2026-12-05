@@ -177,5 +177,60 @@ export const SPECIES = {
   human: { name: 'Human', hp: 100, speed: 1, damage: 9 },
   deer: { name: 'Deer', hp: 50, speed: 1.4, damage: 3, meat: 10, color: '#a07850', timid: true },
   boar: { name: 'Boar', hp: 60, speed: 1.05, damage: 7, meat: 12, color: '#6a5040', retaliates: true },
-  wolf: { name: 'Wolf', hp: 48, speed: 1.5, damage: 7, meat: 5, color: '#8a8a90', predator: true },
+  wolf: { name: 'Wolf', hp: 48, speed: 1.5, damage: 7, meat: 5, color: '#8a8a90', predator: true, hides: 1 },
+  rat: { name: 'Plague rat', hp: 9, speed: 1.25, damage: 2, meat: 0, color: '#5a4a44', pest: true, small: true },
+  greatbear: {
+    name: 'Great Bear', hp: 320, speed: 1.05, damage: 17, meat: 50, hides: 10, color: '#4a3424', mythic: true, retaliates: true,
+    desc: 'A bear the size of a hut, old as the hills. The settlers whisper that it cannot be killed.',
+  },
+  wyrm: {
+    name: 'Ash Wyrm', hp: 400, speed: 0.95, damage: 20, meat: 40, hides: 14, color: '#5a2a2a', mythic: true, retaliates: true, burns: true,
+    desc: 'A serpent of cinders that crawled out of the mountain\'s heart. Grass smoulders where it passes.',
+  },
+};
+SPECIES.deer.hides = 2;
+SPECIES.boar.hides = 2;
+
+// ---------------------------------------------------------------- biomes
+/**
+ * Each biome shifts the climate and the shape of the land. Temperate is the neutral baseline:
+ * every modifier is zero or one, so its worlds are identical to the pre-biome generator.
+ * temp: per-season offsets added to SEASON_TEMP. rain: multiplier on rainy weather.
+ * elev/moist: shifts to world-generation noise. trees: multiplier on forest density.
+ * animals: multipliers on how many of each species the land supports.
+ */
+export const BIOMES = {
+  temperate: {
+    name: 'Temperate forest', icon: '♣', temp: [0, 0, 0, 0], rain: 1, elev: 0, moist: 0, trees: 1, fish: 1,
+    animals: { deer: 1, boar: 1, wolf: 1 }, drought: 1, flood: 1, tornado: 1, locusts: 1, disease: 1, start: {},
+    desc: 'Mild summers, snowy winters, deep woods and good soil. The land is forgiving.',
+  },
+  tundra: {
+    name: 'Boreal tundra', icon: '❄', temp: [-7, -5, -8, -10], rain: 0.8, elev: 0.02, moist: -0.02, trees: 0.5, fish: 1.7,
+    animals: { deer: 1.3, boar: 0.3, wolf: 1.5 }, drought: 0.2, flood: 0.5, tornado: 0.2, locusts: 0, disease: 0.6,
+    start: { meat: 30, hides: 8, parkas: 5 },
+    desc: 'A short, cool summer and a long, killing winter. Rich in fish and game, poor in timber. Hearths and fur are life.',
+  },
+  arid: {
+    name: 'Arid steppe', icon: '☼', temp: [5, 9, 6, 7], rain: 0.35, elev: 0, moist: -0.16, trees: 0.35, fish: 0.6,
+    animals: { deer: 0.8, boar: 1.2, wolf: 0.7 }, drought: 3, flood: 0.6, tornado: 2, locusts: 2.5, disease: 0.8,
+    start: { grain: 20 },
+    desc: 'Hot, dry and open. Winters are gentle, but droughts, dust devils and locusts haunt every harvest.',
+  },
+  marsh: {
+    name: 'Fen and marsh', icon: '≋', temp: [1, -1, 1, 2], rain: 1.6, elev: -0.025, moist: 0.12, trees: 1.1, fish: 1.6,
+    animals: { deer: 0.9, boar: 1.3, wolf: 0.8 }, drought: 0.3, flood: 1.8, tornado: 0.5, locusts: 0.5, disease: 1.4, start: { herbs: 6 },
+    desc: 'Wet, green and teeming. Fish are plentiful and crops never thirst, but floods and fevers come often.',
+  },
+};
+
+// ---------------------------------------------------------------- artifacts
+/** Relics found in ruins. Each is kept in the colony's stores and grants a lasting effect. */
+export const ARTIFACTS = {
+  sunidol: { name: 'Sun Idol', icon: '☉', desc: 'A golden idol of a forgotten sun god. The settlers\' faith deepens each day.' },
+  starchart: { name: 'Star Chart', icon: '✧', desc: 'Old maps of the heavens. Research is a quarter faster.' },
+  emberstone: { name: 'Ember Stone', icon: '◆', desc: 'A stone that is always warm. Shelters are warmer through the cold.' },
+  earthmother: { name: 'Earth Mother', icon: '♀', desc: 'A carved fertility figure. Crops grow faster.' },
+  warhorn: { name: 'War Horn', icon: '♪', desc: 'Its call steels the heart. Settlers strike harder in battle.' },
+  healerbowl: { name: 'Healer\'s Bowl', icon: '◡', desc: 'A bowl carved with healing runes. Wounds are tended more skilfully.' },
 };

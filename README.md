@@ -53,9 +53,18 @@ browsers block ES modules on `file://`.)
   fur parkas, fishing, hardy cabbages, bread, wells, taverns, smithies, iron, medicine, stone
   houses and crop rotation. The colony picks its own research, and you can guide its minds
   from the Tech tab.
-- **40 Director powers** across Grace, Nature, Wrath and Fate — from Blessing, Manna and
+- **Four lands** to settle: temperate forest, boreal tundra, arid steppe and fen. Each has its
+  own climate, wildlife and dangers.
+- **Catastrophes**: floods that drown fields and leave rich silt, tornadoes, ash winters from
+  distant eruptions, plague rats in the stores and locust swarms. Herds of deer and boar breed,
+  migrate and can be hunted out, and wolves follow them.
+- **Ruins and legends**: settlers search the ruins of an older age for relics (the Sun Idol,
+  Star Chart, War Horn and others), treasure, or the guardians sleeping inside. The Great Bear
+  and the Ash Wyrm roam the land, and slaying one is remembered for generations.
+- **47 Director powers** across Grace, Nature, Wrath and Fate — from Blessing, Manna and
   Resurrection to Meteor, Plague, Earthquake and Raiders, to Kindle Love, Sow Discord and Madness — and the
-  diplomatic Peace Treaty, Call to Arms, Sow Enmity and Turn Coat, and Revelation and Dark Age for knowledge.
+  diplomatic Peace Treaty, Call to Arms, Sow Enmity and Turn Coat, Revelation and Dark Age for knowledge, and Flood, Tornado, Eruption, Plague
+  Rats, Locust Swarm, Summon Beast and Unearth Ruin.
 - **Storytellers** (None, Gentle Muse, Balanced Fate, Cruel Ruin) that send events on their
   own, so the colony has a story even while you only watch. A sandbox mode gives unlimited Favor.
 

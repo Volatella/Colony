@@ -47,6 +47,12 @@ export const THOUGHTS = {
   worship: { label: 'Worshipped with others', mood: 7, hours: 36 },
   tavern: { label: 'A night at the tavern', mood: 6, hours: 20 },
   discovery: { label: 'We learned something new', mood: 4, hours: 36 },
+  trophy: { label: 'We slew a legend', mood: 10, hours: 96 },
+  artifact: { label: 'A relic of the old world', mood: 5, hours: 48 },
+  flooded: { label: 'The flood took our things', mood: -5, hours: 36 },
+  tornado: { label: 'A whirlwind tore through home', mood: -6, hours: 36 },
+  ashsky: { label: 'Ash blots out the sun', mood: -4, hours: 6 },
+  pests: { label: 'Rats in the stores', mood: -3, hours: 12 },
   kidnapped: { label: 'A settler was carried off', mood: -6, hours: 96 },
   lovedOneTaken: { label: 'Someone I love was taken', mood: -16, hours: 240 },
   freed: { label: 'Free again', mood: 12, hours: 96 },
@@ -275,8 +281,9 @@ export function kill(sim, p, cause) {
   if (p.kind === 'animal') {
     const meat = SPECIES[p.species].meat ?? 0;
     if (meat) world.dropItem(here, 'meat', meat);
-    const hides = { deer: 2, boar: 2, wolf: 1 }[p.species] ?? 0;
+    const hides = SPECIES[p.species].hides ?? 0;
     if (hides) world.dropItem(here, 'hides', hides);
+    if (SPECIES[p.species].mythic) sim.onBeastSlain?.(p);
     return;
   }
   world.corpses.push({ id: p.id, name: p.name, faction: p.faction, tile: here, tick: sim.tick, buried: false });

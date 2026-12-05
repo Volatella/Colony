@@ -6,6 +6,13 @@ import { makeNoise } from '../sim/rng.js';
 
 export const TILE = 16;
 
+/** Biomes recolour the living ground: pale tundra moss, dry steppe grass, dark fen sedge. */
+const BIOME_TINT = {
+  tundra: { [T.GRASS]: [128, 142, 112], [T.SOIL]: [96, 88, 72], [T.MARSH]: [92, 112, 104] },
+  arid: { [T.GRASS]: [150, 146, 78], [T.SOIL]: [128, 96, 60], [T.SAND]: [214, 190, 132] },
+  marsh: { [T.GRASS]: [70, 118, 64], [T.SOIL]: [82, 70, 48], [T.MARSH]: [62, 98, 76] },
+};
+
 const SKIN = ['#f1c9a5', '#e0ac85', '#c68863', '#9c6644', '#7a4e33', '#f5d6bf'];
 const SHIRT = ['#4f7cac', '#a8554a', '#5c8a4f', '#b08a3e', '#7a5c9e', '#3f8f8a', '#c06a8c', '#8a8f9a', '#6e5a3c', '#d08a50'];
 const HAIR = ['#2b1d14', '#4a3020', '#7a5230', '#c09050', '#d8c080', '#8a8a8a', '#a03020', '#1a1a1a'];
@@ -135,7 +142,7 @@ export class Renderer {
     const g = this.tctx;
     const x = world.tx(i), y = world.ty(i);
     const t = world.terrain[i];
-    const base = TERRAIN[t].color;
+    const base = BIOME_TINT[this.sim.options.biome]?.[t] ?? TERRAIN[t].color;
     const n = this.detail(x * 0.35, y * 0.35, 3) - 0.5;
     const v = 1 + n * 0.22 + ((hash(i) % 100) / 100 - 0.5) * 0.06;
     g.fillStyle = `rgb(${base[0] * v | 0},${base[1] * v | 0},${base[2] * v | 0})`;
@@ -212,7 +219,9 @@ export class Renderer {
     this.view = { x0, y0, x1, y1 };
 
     this.drawSnow(g);
+    this.drawFlood(g);
     this.drawBlessed(g);
+    this.drawRuins(g);
     this.drawGround(g);
     this.drawBuildings(g);
     this.drawPlants(g);
@@ -220,6 +229,7 @@ export class Renderer {
     this.drawPawns(g);
     this.drawFire(g);
     this.drawEffects(g);
+    this.drawDisasters(g);
     this.drawTargeting(g);
     // screen space overlays
     g.setTransform(1, 0, 0, 1, 0, 0);
@@ -243,6 +253,94 @@ export class Renderer {
         const a = Math.min(0.85, world.snowLevel * (0.55 + n * 0.6));
         g.fillStyle = `rgba(236,242,250,${a})`;
         g.fillRect(x * TILE, y * TILE, TILE, TILE);
+      }
+    }
+  }
+
+  drawFlood(g) {
+    const { world } = this.sim;
+    if (!world.flooded.size) return;
+    const { x0, y0, x1, y1 } = this.view;
+    const t = this.time;
+    for (const i of world.flooded.keys()) {
+      const x = world.tx(i), y = world.ty(i);
+      if (x < x0 || x > x1 || y < y0 || y > y1) continue;
+      g.fillStyle = `rgba(56,104,150,${0.62 + Math.sin(t * 1.5 + x * 0.7 + y * 0.4) * 0.06})`;
+      g.fillRect(x * TILE, y * TILE, TILE, TILE);
+      if ((hash(i) + Math.floor(t * 2)) % 7 === 0) {
+        g.fillStyle = 'rgba(220,235,255,0.35)';
+        g.fillRect(x * TILE + (hash(i) % 10), y * TILE + 6 + ((hash(i) >> 3) % 6), 5, 1);
+      }
+    }
+  }
+
+  drawRuins(g) {
+    const { world } = this.sim;
+    for (const r of world.ruins) {
+      const X = r.x * TILE, Y = r.y * TILE;
+      const w = TILE * 2;
+      g.fillStyle = 'rgba(70,64,60,0.55)';
+      g.fillRect(X, Y, w, w);
+      // broken walls
+      const h = hash(r.id * 977 + r.style);
+      g.fillStyle = r.explored ? '#6c665e' : '#8a847a';
+      g.fillRect(X + 1, Y + 2, 3, w - 6);
+      g.fillRect(X + 1, Y + 2, w - 8 - (h % 6), 3);
+      g.fillRect(X + w - 5, Y + 6 + (h % 5), 3, w - 10 - (h % 5));
+      g.fillRect(X + 8, Y + w - 5, w - 12, 3);
+      // a fallen pillar
+      g.fillStyle = r.explored ? '#5a554e' : '#a29a8c';
+      g.fillRect(X + 10 + (h % 6), Y + 9, 7, 3);
+      g.fillStyle = 'rgba(0,0,0,0.25)';
+      g.fillRect(X + 10 + (h % 6), Y + 12, 7, 1);
+      if (!r.explored) {
+        const a = 0.25 + Math.sin(this.time * 2 + r.id) * 0.15;
+        g.fillStyle = `rgba(190,160,255,${a})`;
+        g.beginPath();
+        g.arc(X + w / 2, Y + w / 2, 3, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+  }
+
+  drawDisasters(g) {
+    const { sim } = this;
+    const t = this.time;
+    for (const tw of sim.disasters.tornadoes) {
+      const X = tw.x * TILE + TILE / 2, Y = tw.y * TILE + TILE / 2;
+      g.fillStyle = 'rgba(0,0,0,0.25)';
+      g.beginPath();
+      g.ellipse(X, Y + 4, 22, 8, 0, 0, Math.PI * 2);
+      g.fill();
+      for (let k = 0; k < 9; k++) {
+        const hgt = k * 9;
+        const r = 5 + k * 3.2;
+        const wob = Math.sin(t * 6 + k * 0.8) * (2 + k * 0.6);
+        g.fillStyle = `rgba(${150 - k * 6},${148 - k * 6},${140 - k * 5},${0.55 - k * 0.03})`;
+        g.beginPath();
+        g.ellipse(X + wob, Y - hgt, r, r * 0.38, 0, 0, Math.PI * 2);
+        g.fill();
+      }
+      // debris
+      g.fillStyle = '#5a4a32';
+      for (let k = 0; k < 8; k++) {
+        const a = t * 5 + k * 0.8;
+        const rr = 10 + (k % 4) * 6;
+        g.fillRect(X + Math.cos(a) * rr, Y - 10 - (k * 7) % 50 + Math.sin(a) * rr * 0.3, 2, 2);
+      }
+    }
+    for (const s of sim.disasters.swarms) {
+      const X = s.x * TILE + TILE / 2, Y = s.y * TILE + TILE / 2;
+      g.fillStyle = 'rgba(40,40,20,0.12)';
+      g.beginPath();
+      g.arc(X, Y, 38, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = 'rgba(52,48,22,0.85)';
+      for (let k = 0; k < 90; k++) {
+        const h = hash(k * 2654435761);
+        const a = t * (1 + (h % 5) * 0.3) + (h % 628) / 100;
+        const rr = ((h >> 8) % 36) + 2;
+        g.fillRect(X + Math.cos(a) * rr, Y + Math.sin(a * 1.3) * rr * 0.8, 1.5, 1.5);
       }
     }
   }
@@ -672,6 +770,54 @@ export class Renderer {
     const sp = SPECIES[p.species];
     const col = sp.color;
     const dir = p.x - p.px >= 0 ? 1 : -1;
+    if (p.species === 'rat') {
+      g.fillStyle = col;
+      g.beginPath();
+      g.ellipse(x, y + 3, 3, 1.8, 0, 0, Math.PI * 2);
+      g.fill();
+      g.fillRect(x + 2 * dir, y + 1, 2, 2);
+      g.strokeStyle = '#8a6a6a';
+      g.lineWidth = 0.6;
+      g.beginPath();
+      g.moveTo(x - 3 * dir, y + 3);
+      g.quadraticCurveTo(x - 6 * dir, y + 1, x - 7 * dir, y + 4);
+      g.stroke();
+      return;
+    }
+    if (p.species === 'wyrm') {
+      const t = this.time;
+      g.save();
+      g.translate(x, y);
+      g.scale(1.8, 1.8);
+      g.translate(-x, -y);
+      for (let k = 5; k >= 0; k--) {
+        const sx = x - dir * k * 4, sy = y + Math.sin(t * 5 + k) * 2;
+        g.fillStyle = k === 0 ? '#7a3428' : shade(col, k * 4);
+        g.beginPath();
+        g.ellipse(sx, sy, 5 - k * 0.4, 4 - k * 0.3, 0, 0, Math.PI * 2);
+        g.fill();
+        if (k % 2 === 1) {
+          g.fillStyle = `rgba(255,${120 + k * 15},40,${0.5 + Math.sin(t * 8 + k) * 0.3})`;
+          g.fillRect(sx - 1, sy - 2, 2, 2);
+        }
+      }
+      g.fillStyle = '#ffcc40';
+      g.fillRect(x + 2 * dir, y - 2, 1.5, 1.5);
+      if (p.manhunter) {
+        g.fillStyle = 'rgba(255,80,30,0.25)';
+        g.beginPath();
+        g.arc(x, y, 14, 0, Math.PI * 2);
+        g.fill();
+      }
+      g.restore();
+      return;
+    }
+    if (sp.mythic) {
+      g.save();
+      g.translate(x, y);
+      g.scale(2.2, 2.2);
+      g.translate(-x, -y + 2);
+    }
     g.fillStyle = 'rgba(0,0,0,0.3)';
     g.beginPath();
     g.ellipse(x, y + 5, 5, 2, 0, 0, Math.PI * 2);
@@ -708,6 +854,11 @@ export class Renderer {
       g.fillStyle = '#ff3030';
       g.fillRect(x + 4 * dir, y - 3, 1, 1);
     }
+    if (sp.mythic) {
+      g.fillStyle = '#e8dcc0';
+      g.fillRect(x + 6 * dir, y - 4, 1, 1);
+      g.restore();
+    }
   }
 
   drawFire(g) {
@@ -738,6 +889,13 @@ export class Renderer {
       const k = e.t / e.life;
       const X = e.x * TILE + TILE / 2, Y = e.y * TILE + TILE / 2;
       switch (e.type) {
+        case 'dust': {
+          g.fillStyle = `rgba(150,140,120,${0.35 * (1 - k)})`;
+          g.beginPath();
+          g.arc(X, Y, 10 + k * 26, 0, Math.PI * 2);
+          g.fill();
+          break;
+        }
         case 'bolt': {
           g.strokeStyle = `rgba(230,240,255,${1 - k})`;
           g.lineWidth = 2;
@@ -912,6 +1070,17 @@ export class Renderer {
       g.fillStyle = 'rgba(200,205,215,0.22)';
       g.fillRect(0, 0, W, H);
     }
+    if (env.conditions.some((c) => c.type === 'ashfall')) {
+      g.fillStyle = 'rgba(90,84,80,0.22)';
+      g.fillRect(0, 0, W, H);
+      g.fillStyle = 'rgba(70,66,64,0.7)';
+      for (let k = 0; k < 160; k++) {
+        const hx = hash(k * 3266489917);
+        const x = (((hx % 10000) / 10000) * W + Math.sin(t * 0.7 + k) * 30 * this.dpr) % W;
+        const y = ((((hx >> 7) % 10000) / 10000) * H + t * 25 * this.dpr * (1 + (k % 4) * 0.2)) % H;
+        g.fillRect(x, y, 2 * this.dpr, 2 * this.dpr);
+      }
+    }
   }
 
   darkness() {
@@ -925,6 +1094,7 @@ export class Renderer {
     else d = 1;
     let a = d * 0.62;
     if (sim.env.conditions.some((c) => c.type === 'eclipse')) a = Math.max(a, 0.6);
+    if (sim.env.conditions.some((c) => c.type === 'ashfall')) a += 0.18;
     const wx = WEATHER[sim.env.weather];
     if (wx.rain >= 0.8 || sim.env.weather === 'cloudy') a += 0.06;
     return a;

@@ -2,6 +2,8 @@
 import { TICKS_PER_HOUR, TICKS_PER_DAY } from './defs.js';
 import { usePower } from './powers.js';
 import { setWeather, addCondition } from './environment.js';
+import { biomeOf } from './catastrophes.js';
+import { SPECIES } from './defs.js';
 
 export const STORYTELLERS = {
   off: { name: 'None', desc: 'Only you shape events. The world is otherwise calm.', rate: 0, cruelty: 0 },
@@ -24,9 +26,16 @@ const INCIDENTS = [
   { id: 'wolves', good: false, major: true, cd: 8, minDay: 8, weight: (s) => (s.season === 3 ? 1.2 : 0.5) },
   { id: 'coldsnap', good: false, cd: 10, minDay: 5, weight: (s) => (s.season === 3 || s.season === 2 ? 0.8 : 0.1) },
   { id: 'heatwave', good: false, cd: 10, minDay: 5, weight: (s) => (s.season === 1 ? 0.8 : 0) },
-  { id: 'drought', good: false, cd: 12, minDay: 6, weight: (s) => (s.season === 1 ? 0.6 : s.season === 0 ? 0.2 : 0) },
+  { id: 'drought', good: false, cd: 12, minDay: 6, weight: (s) => (s.season === 1 ? 0.6 : s.season === 0 ? 0.2 : 0) * biomeOf(s).drought },
   { id: 'blight', good: false, cd: 12, minDay: 6, weight: (s) => (s.colony.farmTiles > 20 && s.env.growing ? 0.5 : 0) },
-  { id: 'flu', good: false, cd: 8, minDay: 3, weight: () => 0.6 },
+  { id: 'flu', good: false, cd: 8, minDay: 3, weight: (s) => 0.6 * biomeOf(s).disease },
+  { id: 'flood', good: false, cd: 12, minDay: 7, weight: (s) => (s.season === 0 ? 0.5 : s.season === 2 ? 0.25 : 0.08) * biomeOf(s).flood },
+  { id: 'tornado', good: false, cd: 14, minDay: 10, weight: (s) => (s.season === 1 ? 0.35 : s.season === 0 ? 0.15 : 0.02) * biomeOf(s).tornado, target: 'edge' },
+  { id: 'locusts', good: false, cd: 16, minDay: 12, weight: (s) => (s.season <= 1 && s.colony.farmTiles > 12 ? 0.3 : 0) * biomeOf(s).locusts, target: 'edge' },
+  { id: 'rats', good: false, cd: 12, minDay: 10, weight: (s) => ((s.colony.food ?? 0) > (s.colony.pop ?? 0) * 12 ? 0.45 : 0.08) },
+  { id: 'eruption', good: false, cd: 40, minDay: 24, weight: () => 0.08 },
+  { id: 'beast', good: false, major: true, cd: 30, minDay: 22, weight: (s) => (s.colony.pop >= 6 && !s.world.pawns.some((a) => !a.dead && SPECIES[a.species]?.mythic) ? 0.25 : 0) },
+  { id: 'unearth', good: true, cd: 20, minDay: 10, weight: (s) => (s.world.ruins.every((r) => r.explored) ? 0.15 : 0), target: 'wild' },
   { id: 'plague', good: false, major: true, cd: 20, minDay: 15, weight: (s) => (s.colony.pop > 5 ? 0.3 : 0) },
   { id: 'quake', good: false, major: true, cd: 25, minDay: 20, weight: () => 0.15 },
   { id: 'eclipse', good: false, cd: 15, minDay: 8, weight: () => 0.2 },
@@ -95,6 +104,10 @@ function fire(sim, inc) {
     const cx = world.center.x, cy = world.center.y;
     const ix = Math.round(x + (cx - x) * 0.3), iy = Math.round(y + (cy - y) * 0.3);
     target.tile = world.passable(world.idx(ix, iy)) ? world.idx(ix, iy) : t;
+  } else if (inc.target === 'wild') {
+    const t = sim.randomWildTile();
+    if (t == null) return;
+    target.tile = t;
   } else if (inc.target === 'center') {
     target.tile = world.idx(world.center.x + 1, world.center.y + 1);
   } else if (inc.target === 'farm') {

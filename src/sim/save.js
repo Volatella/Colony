@@ -51,6 +51,8 @@ export function serialize(sim) {
     society: clone(sim.society),
     factions: clone(sim.factions),
     tech: clone(sim.tech),
+    disasters: clone(sim.disasters),
+    artifacts: [...sim.artifacts],
     lastRaidFrom: sim.lastRaidFrom ?? null,
     chronicle: sim.chronicle.slice(-400),
     farmTiles: [...sim.farmTiles],
@@ -77,6 +79,9 @@ export function serialize(sim) {
       center: { ...w.center },
       marks: [...w.marks],
       blessed: [...w.blessed],
+      flooded: [...w.flooded.entries()],
+      ruins: clone(w.ruins),
+      ruinTiles: [...w.ruinTiles],
       snowLevel: w.snowLevel,
     },
   };
@@ -100,6 +105,8 @@ export function restoreInto(sim, json) {
   if (d.society) sim.society = d.society;
   if (d.factions) sim.factions = d.factions;
   if (d.tech) sim.tech = d.tech;
+  if (d.disasters) sim.disasters = d.disasters;
+  sim.artifacts = d.artifacts ?? [];
   sim.lastRaidFrom = d.lastRaidFrom ?? undefined;
   sim.chronicle = d.chronicle;
   sim.farmTiles = new Set(d.farmTiles);
@@ -126,6 +133,9 @@ export function restoreInto(sim, json) {
   w.center = s.center;
   w.marks = new Set(s.marks);
   w.blessed = new Set(s.blessed);
+  w.flooded = new Map(s.flooded ?? []);
+  w.ruins = s.ruins ?? [];
+  w.ruinTiles = new Set(s.ruinTiles ?? []);
   w.snowLevel = s.snowLevel;
   w.reservations = new Map();
   w.allDirty = true;

@@ -1,6 +1,7 @@
 // Creature creation, thoughts, damage and death.
 import { TRAITS, TRAIT_CONFLICTS, SKILLS, SPECIES, BUILDINGS, TICKS_PER_HOUR } from './defs.js';
 import { FIRST_F, FIRST_M, LAST, RAIDER_NAMES } from './names.js';
+import { assignBackstory } from './society.js';
 
 export const THOUGHTS = {
   ateMeal: { label: 'Ate a fine meal', mood: 5, hours: 8 },
@@ -43,6 +44,12 @@ export const THOUGHTS = {
   rainbow: { label: 'Saw a rainbow', mood: 4, hours: 12 },
   ateWithoutTable: { label: 'Ate food off the ground', mood: -2, hours: 6 },
   beautifulDay: { label: 'A beautiful day', mood: 3, hours: 6 },
+  worship: { label: 'Worshipped with others', mood: 7, hours: 36 },
+  feast: { label: 'Enjoyed a feast', mood: 10, hours: 60 },
+  brokeCommandment: { label: 'Broke the Director\'s commandment', mood: -7, hours: 30, stack: 2 },
+  keptCommandment: { label: 'Kept the commandment', mood: 3, hours: 26 },
+  electedLeader: { label: 'Chosen as leader', mood: 10, hours: 120 },
+  deposed: { label: 'Lost the leadership', mood: -10, hours: 120 },
 };
 
 function pickTraits(rng) {
@@ -120,6 +127,7 @@ export function makeHuman(sim, x, y, opts = {}) {
   p.faith = Math.max(0, Math.min(100, rng.gauss(30, 12) * faithMul));
   p.joinedTick = sim.tick;
   if (p.age < 14) p.child = true;
+  else assignBackstory(rng, p, p.age >= 20);
   return p;
 }
 

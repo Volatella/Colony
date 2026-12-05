@@ -5,6 +5,7 @@ import { TRAITS, SKILLS, BUILDINGS, ITEMS, TERRAIN, P, SEASONS, CROPS } from '..
 import { WEATHER, CONDITIONS } from '../sim/environment.js';
 import { describeHealth } from '../sim/pawn.js';
 import { CROP_IDS } from '../sim/world.js';
+import { COMMANDMENTS, COMMANDMENT_COST, issueCommandment, leaderOf, backstoryOf, isRestDay } from '../sim/society.js';
 import { listSaves, saveToSlot, loadFromSlot, deleteSlot, getSettings, setSettings } from './storage.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -40,6 +41,13 @@ export class UI {
       if (!el) return;
       const a = el.dataset.action;
       if (a === 'power') this.armPower(el.dataset.id);
+      else if (a === 'commandment') {
+        const id = el.dataset.id || null;
+        const err = issueCommandment(this.sim, id);
+        if (err) this.flashHint(err);
+        this.updateCommandments();
+        this.update(true);
+      }
       else if (a === 'cast-on') this.castOn(el.dataset.id, +el.dataset.pawn);
       else if (a === 'select-pawn') {
         this.select({ pawn: +el.dataset.pawn });
@@ -124,6 +132,12 @@ export class UI {
       }
       html += '</div>';
     }
+    html += `<div class="cat law"><h3 title="A standing law spoken into every settler's dreams. Costs ${COMMANDMENT_COST} Favor to issue, change or lift.">Commandments</h3>`;
+    for (const c of COMMANDMENTS) {
+      html += `<button class="power cmd" data-action="commandment" data-id="${c.id}" data-tip="<b>${esc(c.name)}</b><br>${esc(c.desc)}<br><span class='muted'>${COMMANDMENT_COST} Favor · one commandment stands at a time</span>">
+        <span class="icon">${c.icon}</span><span class="name">${esc(c.name)}</span></button>`;
+    }
+    html += `<button class="power cmd" data-action="commandment" data-id="" id="cmd-lift" data-tip="Lift the standing commandment."><span class="icon">✕</span><span class="name">Lift commandment</span></button></div>`;
     html += `<div class="storyteller"><h4>Storyteller</h4>
       <select id="storyteller-select">${Object.entries(STORYTELLERS).map(([k, v]) => `<option value="${k}">${esc(v.name)}</option>`).join('')}</select>
       <div class="small muted" id="storyteller-desc"></div></div>`;
@@ -131,9 +145,19 @@ export class UI {
     const sel = $('#storyteller-select');
     sel.value = this.sim.storyteller.mode;
     $('#storyteller-desc').textContent = STORYTELLERS[sel.value].desc;
+    this.updateCommandments();
     sel.addEventListener('change', () => {
       this.sim.storyteller.mode = sel.value;
       $('#storyteller-desc').textContent = STORYTELLERS[sel.value].desc;
+    });
+  }
+
+  updateCommandments() {
+    const cur = this.sim.society?.commandment?.id ?? null;
+    document.querySelectorAll('.cmd').forEach((b) => {
+      const id = b.dataset.id || null;
+      b.classList.toggle('armed', !!id && id === cur);
+      b.style.display = !id && !cur ? 'none' : '';
     });
   }
 
@@ -153,14 +177,14 @@ export class UI {
     }
     r.targeting = { power };
     $('#view').classList.add('targeting');
-    document.querySelectorAll('.power').forEach((b) => b.classList.toggle('armed', b.dataset.id === id));
+    document.querySelectorAll('.power:not(.cmd)').forEach((b) => b.classList.toggle('armed', b.dataset.id === id));
     this.showHint(`${power.icon} ${power.name}: ${power.target === 'pawn' ? 'click a creature' : 'click the map'} · Esc to cancel`);
   }
 
   disarm() {
     this.renderer.targeting = null;
     $('#view').classList.remove('targeting');
-    document.querySelectorAll('.power').forEach((b) => b.classList.remove('armed'));
+    document.querySelectorAll('.power:not(.cmd)').forEach((b) => b.classList.remove('armed'));
     this.hideHint();
   }
 
@@ -239,6 +263,10 @@ export class UI {
   }
 
   updateTopbar() {
+    if (this.sim.society?.commandment?.id !== this._cmdShown) {
+      this._cmdShown = this.sim.society?.commandment?.id;
+      this.updateCommandments();
+    }
     const sim = this.sim;
     $('#colony-name').textContent = sim.colonyName;
     $('#clock').textContent = sim.dateString();
@@ -250,7 +278,7 @@ export class UI {
     $('#favor .val').textContent = d.unlimited ? '∞ unlimited' : `${Math.floor(d.favor)}/${d.maxFavor} (+${(d.regen ?? 0).toFixed(1)}/h)`;
     $('#director-title').textContent = directorTitle(sim);
     document.querySelectorAll('#speed button').forEach((b) => b.classList.toggle('active', +b.dataset.speed === this.game.speed));
-    document.querySelectorAll('.power').forEach((b) => {
+    document.querySelectorAll('.power:not(.cmd)').forEach((b) => {
       const p = POWER_BY_ID[b.dataset.id];
       const cost = powerCost(sim, p);
       b.disabled = d.favor < cost;
@@ -295,12 +323,17 @@ export class UI {
     }
     const facLabel = p.faction === 'raiders' ? '<span class="neg">Raider</span>' : p.faction === 'traders' ? 'Merchant' : p.faction === 'gone' ? 'Deserter' : 'Settler';
     const ageLabel = p.child ? `child, ${Math.floor(p.age)}` : `${Math.floor(p.age)}`;
-    let html = `<h2>${esc(p.name)} ${p.prophet ? '<span title="Prophet">☼</span>' : ''}</h2>
+    const leader = leaderOf(sim) === p;
+    let html = `<h2>${esc(p.name)} ${p.prophet ? '<span title="Prophet">☼</span>' : ''}${leader ? ' <span title="Leader of the colony" class="badge lead">♛ Leader</span>' : ''}${p.cultist ? ` <span class="badge cult" title="${esc(sim.society.cultName ?? 'the cult')}">⛧ Cultist</span>` : ''}</h2>
       <div class="sub">${facLabel} · ${p.gender === 'f' ? 'Female' : 'Male'}, ${ageLabel} · ${esc(describeHealth(p))}</div>`;
     if (p.dead) return html + `<p class="muted">Died of ${esc(p.deathCause)} on ${esc(sim.dateString(p.deathTick))}.</p><p class="muted small">Use Resurrection on their body or grave to bring them back.</p>`;
     html += `<div><b>${p.mental ? `<span class="neg">${esc(p.job?.label ?? 'Mental break')}</span>` : esc(p.job?.label ?? 'Idle')}</b>${p.carry ? ` <span class="muted">(carrying ${p.carry.qty} ${esc(ITEMS[p.carry.type].name.toLowerCase())})</span>` : ''}</div>`;
     html += `<div class="traits">${p.traits.map((t) => `<span class="trait" data-tip="${esc(TRAITS[t].desc)}">${esc(TRAITS[t].name)}</span>`).join('')}
       ${p.gear.tool ? '<span class="trait" data-tip="Works 30% faster">Tools</span>' : ''}${p.gear.weapon ? '<span class="trait" data-tip="Deals far more damage in a fight">Spear</span>' : ''}</div>`;
+    const bs = backstoryOf(p);
+    if (bs && !p.dead) {
+      html += `<div class="small backstory">${[bs.childhood, bs.adulthood].filter(Boolean).map((s) => `<span class="trait" data-tip="${esc(s.desc)}">${esc(s.name)}</span>`).join(' ')}</div>`;
+    }
     if (p.faction === 'colony') {
       html += `<div class="actions">${PAWN_ACTIONS.map((a) => this.actionBtn(a, p)).join('')}<button data-action="follow" data-pawn="${p.id}">${this.game.follow === p.id ? 'Unfollow' : 'Follow'}</button></div>`;
       html += '<h4>Mood</h4>' + this.meter('Mood', p.mood / 100, p.mood < 25 ? '#e05a4a' : p.mood < 45 ? '#e0b040' : '#6cc070', Math.round(p.mood));
@@ -386,6 +419,26 @@ export class UI {
     return html;
   }
 
+  societyHtml() {
+    const sim = this.sim;
+    const soc = sim.society;
+    const leader = leaderOf(sim);
+    const cmd = soc.commandment && COMMANDMENTS.find((c) => c.id === soc.commandment.id);
+    let html = '<h4>Society</h4><div class="grid2 small">';
+    html += `<div>Leader</div><div>${leader ? `<span class="list-row" style="display:inline;padding:0" data-action="select-pawn" data-pawn="${leader.id}">♛ ${esc(leader.first)}</span>` : '<span class="muted">none</span>'}</div>`;
+    html += `<div>Commandment</div><div>${cmd ? `${cmd.icon} ${esc(cmd.name)}` : '<span class="muted">none</span>'}</div>`;
+    const g = soc.gathering;
+    if (g) html += `<div>Gathering</div><div>${g.type === 'worship' ? 'Worship' : 'Feast'} (${g.present.length} present)</div>`;
+    else if (sim.world.buildingsOf('shrine').length) {
+      const days = Math.max(0, (soc.nextWorship - sim.tick) / 1440);
+      html += `<div>Next worship</div><div>${days < 0.1 ? 'soon' : `in ~${days.toFixed(1)} days`}</div>`;
+    }
+    if (isRestDay(sim)) html += '<div>Today</div><div>Day of rest</div>';
+    const cult = sim.world.colonists().filter((p) => p.cultist);
+    if (soc.cultName && cult.length) html += `<div class="neg">Cult</div><div class="neg">${esc(soc.cultName)} (${cult.length})</div>`;
+    return html + '</div>';
+  }
+
   renderColony() {
     const sim = this.sim;
     const { world } = sim;
@@ -397,6 +450,7 @@ export class UI {
       const status = p.downed ? '<span class="neg">downed</span>' : p.mental ? '<span class="neg">breaking</span>' : esc(p.job?.label ?? 'idle');
       html += `<div class="list-row" data-action="select-pawn" data-pawn="${p.id}"><span class="dot" style="background:${col}"></span><span class="nm">${esc(p.first)}${p.child ? ' <span class="muted small">(child)</span>' : ''}</span><span class="small muted">${status}</span></div>`;
     }
+    html += this.societyHtml();
     const c = sim.colony;
     html += `<h4>Stores (${world.storedTotal()}/${world.storageCapacity()})</h4><div class="grid2">`;
     for (const k in world.inventory) if (world.inventory[k] > 0) html += `<div>${esc(ITEMS[k].name)}</div><div>${world.inventory[k]}</div>`;

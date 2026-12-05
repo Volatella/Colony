@@ -20,6 +20,7 @@ import { makeStoryteller, tickStoryteller } from './storyteller.js';
 import { RAIDER_GANGS, COLONY_NAMES } from './names.js';
 import { an, capitalize } from './text.js';
 import { serialize, restoreInto } from './save.js';
+import { makeSociety, hourlySociety, dailySociety, societyMood, tryRepent, electLeader } from './society.js';
 
 const DISEASES = {
   flu: { name: 'Flu', rate: 0.012, imm: 0.022, drain: 0.15, contagion: 0.02 },
@@ -44,6 +45,7 @@ export class Simulation {
       favor: 60, maxFavor: 100, unlimited: !!opts.unlimited, grace: 0, wrath: 0, used: {}, fertility: 1, fertilityUntil: 0,
     };
     this.storyteller = makeStoryteller();
+    this.society = makeSociety();
     if (opts.storyteller) this.storyteller.mode = opts.storyteller;
     this.chronicle = [];
     this.effects = [];
@@ -107,6 +109,7 @@ export class Simulation {
     planProjects(this); // campfire site
     // starting supplies, already in the stockpile
     Object.assign(world.inventory, { wood: 70, meal: 20, grain: 25, berries: 10, herbs: 6, stone: 10 });
+    electLeader(this);
     this.log(`${cols.length} settlers arrive in an untamed land and name their camp ${this.colonyName}.`, 'info');
     this.log('You are the Director. They cannot see you — but they will feel you.', 'divine');
     this.recordStats();
@@ -299,11 +302,12 @@ export class Simulation {
       if (world.corpses.some((c) => !c.buried && c.faction === 'colony' && cheb(world.tx(c.tile), world.ty(c.tile), p.x, p.y) < 6)) addThought(this, p, 'sawCorpse');
     }
     hourlySocial(this);
+    hourlySociety(this);
     // favor
     const d = this.director;
     d.maxFavor = 100 + 30 * world.buildingsOf('shrine').length;
     let regen = 0.5;
-    for (const p of cols) regen += (p.faith / 100) * 0.28 + (p.fear / 100) * 0.2 + (p.prophet ? 0.15 : 0);
+    for (const p of cols) if (!p.cultist) regen += (p.faith / 100) * 0.28 + (p.fear / 100) * 0.2 + (p.prophet ? 0.15 : 0);
     d.regen = regen;
     d.favor = Math.min(d.maxFavor, d.favor + regen);
     if (d.fertilityUntil && d.fertilityUntil < this.tick) {
@@ -380,7 +384,7 @@ export class Simulation {
         p.inBed = null;
         world.releaseAll(p.id);
       }
-      if (p.faction === 'raiders') p.retreating = true;
+      if (p.faction === 'raiders' && !tryRepent(this, p)) p.retreating = true;
       if (p.kind === 'human' && p.faction === 'colony') this.log(`${p.first} is back on their feet.`, 'good', p.id);
     }
     // downed humans in the open slowly worsen if untreated
@@ -420,6 +424,7 @@ export class Simulation {
       if (o && !o.dead) add(p.spouse ? 'Married' : 'In a relationship', p.spouse ? 6 : 4);
     }
     if (this.extinct) add('Alone', -10);
+    societyMood(this, p, add);
     for (const part of parts) m += part.v;
     p.moodParts = parts.sort((a, b) => a.v - b.v);
     p.moodTarget = Math.max(0, Math.min(100, m));
@@ -451,6 +456,7 @@ export class Simulation {
     const { world, rng } = this;
     dailySpoilage(this);
     dailySocial(this);
+    dailySociety(this);
     if (this.dayOfSeason === 0) {
       const s = SEASONS[this.season];
       if (this.season === 0 && this.day > 0) {

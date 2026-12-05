@@ -581,6 +581,17 @@ export class Renderer {
       g.fillStyle = '#9fe070';
       g.fillRect(x - 6, y - 7, 2, 2);
     }
+    if (p.cultist) {
+      g.fillStyle = '#b02828';
+      g.fillRect(x + 4, y - 7, 2, 2);
+    }
+    if (this.sim?.society?.leader === p.id && !p.dead) {
+      g.fillStyle = '#f1d28a';
+      g.fillRect(x - 2, y - 10 * (s ?? 1), 4, 1);
+      g.fillRect(x - 2, y - 11 * (s ?? 1), 1, 1);
+      g.fillRect(x, y - 11 * (s ?? 1), 1, 1);
+      g.fillRect(x + 1, y - 11 * (s ?? 1), 1, 1);
+    }
   }
 
   drawAnimal(g, p, x, y) {

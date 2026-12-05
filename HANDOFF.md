@@ -30,6 +30,7 @@ This file is the single source of truth for continuing development across sessio
 | `src/sim/social.js` | Conversations, romance, marriage, pregnancy, children, ageing. |
 | `src/sim/society.js` | Backstories, leader elections, Commandments, worship and feasts, the Adversary cult, mercy. |
 | `src/sim/factions.js` | Neighbouring settlements and gangs: attitude, diplomacy (gifts, tribute, alliances, ransom), allies, prisoners, kidnapping. |
+| `src/sim/tech.js` | Research eras (stone → bronze → iron), 12 technologies, colony choice of study, Director focus. |
 | `src/sim/combat.js` | Melee and ranged attacks (bows, thrown spears), barricade cover, watchtower volleys. |
 | `src/sim/save.js` | JSON save/load (typed arrays as base64; jobs are dropped and re-chosen). |
 | `src/sim/powers.js` | The Director's powers, `usePower`, faith/fear reactions (`witness`). |
@@ -55,8 +56,8 @@ Visual-only events go in `sim.effects`; narrative goes through `sim.log(text, ki
 | 2 | Persistence & presentation polish: saves, autosave, minimap, event cards, settler bar, balance | ✅ Done |
 | 3 | Faith & society: worship, feasts, leaders, Commandments, cult, mercy, backstories | ✅ Done |
 | 4 | Conflict & factions: neighbours, diplomacy, bows, defences, prisoners, kidnapping, raid morale | ✅ Done |
-| 5 | Economy & technology | ⏳ Next |
-| 6 | World, biomes & catastrophes | Planned |
+| 5 | Economy & technology: research eras, tech tree, bakery, well, smithy, tavern, fishing, parkas, hearths | ✅ Done |
+| 6 | World, biomes & catastrophes | ⏳ Next |
 | 7 | Director progression & goals | Planned |
 | 8 | Sound, art & onboarding | Planned |
 
@@ -107,33 +108,71 @@ Visual-only events go in `sim.effects`; narrative goes through `sim.log(text, ki
   - Rescue and kidnapping now stop next to their target (`range: 1`). Before, rescue used
     `range: 0`, which never resolved, so downed settlers were almost never carried to bed.
 
+### Phase 5 summary (`src/sim/tech.js`)
+
+- **Research**: a Study (`bench`) is built once the colony has 4+ settlers and a kitchen.
+  Settlers research there (`jobResearch`, rate from social + crafting, ×1.5 when inspired).
+  `sim.tech = {known, current, progress, focus, era, points}`. Three eras, four techs each;
+  entering the next era needs 3 techs of the previous one (`ERA_GATE`).
+  The colony picks its own study by need (`colonyChoice`: cold → hearth/tailoring, hunger →
+  food techs, wounds → medicine, raids → metal). The Director can focus a tech from the Tech
+  tab (`setFocus`), which halves progress on any abandoned project.
+- **Technologies**: Hearths (+12 warmth in shelters, 2 wood per shelter per cold day),
+  Tailoring (hides → parkas, +14 warmth), Fishing (`jobFish` from shore), Hardy Crops (cabbage
+  grows from −4 °C, survives frost to −12), Milling & Baking (bakery: 3 grain → 2 bread, which
+  keeps), Wells (drought growth 0.75 instead of 0.3; firefighting ×2 nearby), Brewing (tavern
+  recreation that builds opinion), Bronze (smithy crafts twice as fast), Iron (tools ×1.45,
+  spears ×1.9), Herbal Medicine (+0.2 tend quality), Masonry (stone houses: 3 beds, fireproof),
+  Crop Rotation (harvests ×1.33).
+- **Items**: hides (from hunted deer, boar, wolves), parkas (`gear.coat`), fish, cabbage, bread.
+  Caravans bring parkas, and wish for them in autumn and winter.
+- **Planner**: builds the Study, bakery, wells, smithy, tavern and stone houses as techs arrive.
+  Adds free stockpiles when storage runs low (up to 4). This fixes a deadlock where full storage
+  blocked stone mining (seed 17). Parkas are crafted first in autumn and winter, and cold
+  settlers equip them.
+- **Powers** (40 now): Revelation (Fate, 30 — a burst of research) and Dark Age (Wrath, 50 —
+  the colony forgets its latest discovery).
+- **UI**: a Tech tab (eras, known and studying, click to guide). The renderer draws wells and
+  parka collars, and the inspector shows a Parka badge.
+- **Balance**: the 20-seed 40-day average population rose from 7.65 to 7.95 (seeds 1–10: about
+  6.4 → 8.2), and hypothermia deaths are almost gone. Strong colonies reach the Iron Age in
+  about 80 days.
+
 ### Known issues / balance notes
 
-- Extreme cold snaps (−30 °C and below) in deep winter can still kill a whole colony. Phase 5
-  should add winter clothing and fuelled hearths.
+- Cold snaps are mostly solved by hearths and parkas. A colony that loses its hunters before
+  Tailoring can still freeze.
+- Raids still cause most deaths through blood loss: there are no bandages before Medicine.
 - A wolf pack in the first ten days can still wipe out a young colony (seed 10).
 - Early famine in some seeds (seed 2), before the first harvest.
 
-## Next phase: 5 — Economy & technology
+## Next phase: 6 — World, biomes & catastrophes
 
-- **Research eras** (stone → bronze → iron): a research bench building; settlers with high
-  crafting or social skill research. Progress is shown in a new Tech panel. Each era unlocks
-  buildings and recipes. Divine Inspiration speeds research.
-- **Production chains**: well (fire safety, drought relief), mill (grain → flour), bakery
-  (flour → bread, a better meal), smithy (iron → tools and weapons; replaces the workshop recipes),
-  tannery (hides from hunting → leather).
-- **Clothing for winter**: a tailor makes parkas from leather. Worn clothing raises cold
-  tolerance (fixes the cold-snap wipes). Hearths in huts burn wood each day for warmth.
-- **Animals**: taming and herding (pens, chickens and goats), fishing at the shoreline,
-  more crops (cabbage, flax for cloth).
-- **Taverns** for recreation and storytelling (social joy); a market stall for faction trade.
-- Planner: build chains in sensible order; stores reserve inputs for active recipes.
-- Tests for research progress, production chains and clothing warmth; run the soak.
+- **Biome choice** at new game: Temperate (current), Tundra (long winters, few trees, more
+  fish), Arid (drought-prone, hot summers, cacti and oases), Marsh (lots of water, disease,
+  peat). Put biome parameters in `defs.js` (`BIOMES`) and feed them to `world.generate` and
+  `environment.js` (temperature curve, rainfall, plant density, animal mix). Default Temperate
+  so existing tests and seeds keep their output. Save the biome.
+- **Catastrophes** (storyteller events and Director powers):
+  - Flood: rivers overflow onto low tiles and wash away items and crops for a day or two.
+  - Tornado: a moving cell that damages buildings and throws items.
+  - Volcano: a distant eruption brings ash winter (a cold, dim sky for days); rare lava near
+    mountains.
+  - Plague rats: a swarm that eats stored food and spreads disease. Settlers hunt them.
+  - Locusts: they strip fields.
+- **Ruins and artifacts**: ruins spawn at world generation. Exploring them yields an artifact
+  (e.g. Sun Idol +faith, Iron Cache +iron, Old Scroll +research) or sometimes a mythic beast.
+  Artifacts are kept in stores and shown in the Colony tab.
+- **Mythic beasts**: a rare roaming giant (bear or wyrm) that the storyteller can send. Killing
+  one gives a trophy (a mood bonus) and huge hides. Director power: Summon Beast (Wrath).
+- **Ecology**: animal populations breed and migrate by season. Overhunting depletes them, and
+  wolves follow deer.
+- **Tests**: biome generation and determinism, each catastrophe's effect, ruins and artifacts,
+  and save round-trip. Run the soak per biome (`tools/soak.mjs` should take a biome argument).
 
 ## Later phases (outline)
 
-5. **Economy & technology** — research eras (stone → bronze → iron), wells, mills, bakeries,
-   smithies, taverns, clothing for winter, taming and herding, fishing, more crops.
+5. **Economy & technology** — done (taming/herding, flax and a market stall are still open).
 6. **World & catastrophes** — biome choice, floods, tornadoes, volcano, plague rats, ruins and
    artifacts, mythic beasts, a fuller ecology.
 7. **Director progression** — divine domains unlocked by faith milestones, temples tiers,

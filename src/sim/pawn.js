@@ -45,6 +45,8 @@ export const THOUGHTS = {
   ateWithoutTable: { label: 'Ate food off the ground', mood: -2, hours: 6 },
   beautifulDay: { label: 'A beautiful day', mood: 3, hours: 6 },
   worship: { label: 'Worshipped with others', mood: 7, hours: 36 },
+  tavern: { label: 'A night at the tavern', mood: 6, hours: 20 },
+  discovery: { label: 'We learned something new', mood: 4, hours: 36 },
   kidnapped: { label: 'A settler was carried off', mood: -6, hours: 96 },
   lovedOneTaken: { label: 'Someone I love was taken', mood: -16, hours: 240 },
   freed: { label: 'Free again', mood: 12, hours: 96 },
@@ -102,7 +104,7 @@ function basePawn(world, x, y) {
     spouse: false,
     parents: [],
     carry: null,
-    gear: { tool: false, weapon: false, bow: false },
+    gear: { tool: false, weapon: false, bow: false, coat: false },
     mental: null,
     pregnant: null,
     attackCd: 0,
@@ -217,7 +219,7 @@ export function changeOpinion(p, other, delta) {
 export function workSpeed(p, skill) {
   let s = 0.6 + (p.skills[skill] ?? 0) * 0.05;
   s *= traitVal(p, 'work', 1);
-  if (p.gear.tool) s *= 1.3;
+  if (p.gear.tool) s *= p.ironTools ? 1.45 : 1.3;
   if (p.disease) s *= 0.6;
   if (p.hp < 70) s *= 0.5 + p.hp / 140;
   if (p.inspiredUntil && p.inspiredUntil > 0) s *= 1.5;
@@ -273,6 +275,8 @@ export function kill(sim, p, cause) {
   if (p.kind === 'animal') {
     const meat = SPECIES[p.species].meat ?? 0;
     if (meat) world.dropItem(here, 'meat', meat);
+    const hides = { deer: 2, boar: 2, wolf: 1 }[p.species] ?? 0;
+    if (hides) world.dropItem(here, 'hides', hides);
     return;
   }
   world.corpses.push({ id: p.id, name: p.name, faction: p.faction, tile: here, tick: sim.tick, buried: false });

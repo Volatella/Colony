@@ -41,6 +41,7 @@ export const P = { NONE: 0, TREE: 1, BUSH: 2, CROP: 3 };
 export const CROPS = {
   grain: { name: 'Grain', days: 6, yield: 4, item: 'grain', color: [214, 186, 92] },
   herbs: { name: 'Healroot', days: 8, yield: 2, item: 'herbs', color: [110, 190, 120] },
+  cabbage: { name: 'Cabbage', days: 5, yield: 3, item: 'cabbage', color: [150, 200, 120], hardy: true, tech: 'cabbage' },
 };
 
 // ---------------------------------------------------------------- items
@@ -56,9 +57,14 @@ export const ITEMS = {
   tools: { name: 'Tools', color: '#a0a8b8', gear: 'tool' },
   weapons: { name: 'Spears', color: '#d0d0e0', gear: 'weapon' },
   bows: { name: 'Bows', color: '#b08850', gear: 'bow' },
+  hides: { name: 'Hides', color: '#a0785a' },
+  parkas: { name: 'Parkas', color: '#c8a070', gear: 'coat' },
+  fish: { name: 'Fish', color: '#90b8c8', food: 0.3, raw: true, perish: true },
+  cabbage: { name: 'Cabbage', color: '#98c878', food: 0.28, raw: true, perish: true },
+  bread: { name: 'Bread', color: '#d8a860', food: 0.8, perish: true, keeps: true },
 };
-export const FOOD_ITEMS = ['meal', 'meat', 'grain', 'berries'];
-export const RAW_FOOD = ['meat', 'grain', 'berries'];
+export const FOOD_ITEMS = ['meal', 'bread', 'meat', 'fish', 'grain', 'cabbage', 'berries'];
+export const RAW_FOOD = ['meat', 'fish', 'grain', 'cabbage', 'berries'];
 
 // ---------------------------------------------------------------- buildings
 export const BUILDINGS = {
@@ -101,6 +107,30 @@ export const BUILDINGS = {
   watchtower: {
     name: 'Watchtower', w: 2, h: 2, cost: { wood: 30, stone: 10 }, work: 420, tower: true, flammable: true, light: 3,
     color: '#7a6040', roof: '#5a4a3a', desc: 'Spots raiders early. While a settler is near, lookouts loose arrows at enemies in range.',
+  },
+  bench: {
+    name: 'Study', w: 2, h: 2, cost: { wood: 30, stone: 10 }, work: 350, research: true, flammable: true,
+    color: '#7a6a58', roof: '#3e5a70', desc: 'Where settlers puzzle over new ideas. Research happens here.',
+  },
+  bakery: {
+    name: 'Bakery', w: 2, h: 2, cost: { wood: 30, stone: 25 }, work: 420, bake: true, warmth: 5, light: 3, flammable: true, tech: 'baking',
+    color: '#a07850', roof: '#8a4a2a', desc: 'Mills grain and bakes it into bread: two loaves from every three measures of grain.',
+  },
+  well: {
+    name: 'Well', w: 1, h: 1, cost: { stone: 20, wood: 5 }, work: 220, well: true, flammable: false, tech: 'wells',
+    color: '#7a8a98', desc: 'Water for fields in drought, and for putting out fires.',
+  },
+  tavern: {
+    name: 'Tavern', w: 3, h: 2, cost: { wood: 55, stone: 10 }, work: 520, joy: true, warmth: 6, light: 5, flammable: true, tech: 'tavern',
+    color: '#8a5a32', roof: '#5a3a5a', desc: 'Ale, song and company. Recreation here is twice as good, and friendships grow.',
+  },
+  smithy: {
+    name: 'Smithy', w: 2, h: 2, cost: { wood: 25, stone: 35 }, work: 480, craft: true, smith: true, warmth: 6, light: 4, flammable: false, tech: 'bronze',
+    color: '#6a6060', roof: '#3a3a40', desc: 'A forge: tools, spears and bows are made twice as fast.',
+  },
+  house: {
+    name: 'Stone House', w: 3, h: 3, cost: { stone: 45, wood: 15 }, work: 640, beds: 3, shelter: true, warmth: 3, flammable: false, tech: 'masonry',
+    color: '#8a8890', roof: '#5a5060', desc: 'A warm stone house with three beds. It will not burn.',
   },
   grave: {
     name: 'Grave', w: 1, h: 1, cost: {}, work: 50, flammable: false, color: '#5a5048', desc: 'Here lies a settler.',

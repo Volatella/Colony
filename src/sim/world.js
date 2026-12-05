@@ -4,7 +4,7 @@ import { makeNoise } from './rng.js';
 
 export const DIRS4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 export const DIRS8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
-export const CROP_IDS = [null, 'grain', 'herbs'];
+export const CROP_IDS = [null, 'grain', 'herbs', 'cabbage'];
 
 export class World {
   constructor(w, h) {

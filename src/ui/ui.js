@@ -7,6 +7,7 @@ import { describeHealth } from '../sim/pawn.js';
 import { CROP_IDS } from '../sim/world.js';
 import { COMMANDMENTS, COMMANDMENT_COST, issueCommandment, leaderOf, backstoryOf, isRestDay } from '../sim/society.js';
 import { statusOf, STATUS_LABEL, attitudeColor, factionById } from '../sim/factions.js';
+import { TECHS, ERAS, TECH_BY_ID, eraOf, available, setFocus, ERA_GATE } from '../sim/tech.js';
 import { listSaves, saveToSlot, loadFromSlot, deleteSlot, getSettings, setSettings } from './storage.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -42,7 +43,11 @@ export class UI {
       if (!el) return;
       const a = el.dataset.action;
       if (a === 'power') this.armPower(el.dataset.id);
-      else if (a === 'commandment') {
+      else if (a === 'tech-focus') {
+        const err = setFocus(this.sim, el.dataset.id || null);
+        if (err) this.flashHint(err);
+        this.renderTech(true);
+      } else if (a === 'commandment') {
         const id = el.dataset.id || null;
         const err = issueCommandment(this.sim, id);
         if (err) this.flashHint(err);
@@ -256,6 +261,7 @@ export class UI {
     if (this.tab === 'inspect') this.renderInspector(force);
     if (this.tab === 'colony') this.renderColony();
     if (this.tab === 'world') this.renderWorld();
+    if (this.tab === 'tech') this.renderTech();
     if (this.tab === 'chronicle') this.renderChronicle(force);
     const banner = $('#banner');
     if (sim.extinct) {
@@ -333,7 +339,7 @@ export class UI {
     if (p.dead) return html + `<p class="muted">Died of ${esc(p.deathCause)} on ${esc(sim.dateString(p.deathTick))}.</p><p class="muted small">Use Resurrection on their body or grave to bring them back.</p>`;
     html += `<div><b>${p.mental ? `<span class="neg">${esc(p.job?.label ?? 'Mental break')}</span>` : esc(p.job?.label ?? 'Idle')}</b>${p.carry ? ` <span class="muted">(carrying ${p.carry.qty} ${esc(ITEMS[p.carry.type].name.toLowerCase())})</span>` : ''}</div>`;
     html += `<div class="traits">${p.traits.map((t) => `<span class="trait" data-tip="${esc(TRAITS[t].desc)}">${esc(TRAITS[t].name)}</span>`).join('')}
-      ${p.gear.tool ? '<span class="trait" data-tip="Works 30% faster">Tools</span>' : ''}${p.gear.weapon ? '<span class="trait" data-tip="Deals far more damage in a fight">Spear</span>' : ''}</div>`;
+      ${p.gear.tool ? '<span class="trait" data-tip="Works 30% faster">Tools</span>' : ''}${p.gear.weapon ? '<span class="trait" data-tip="Deals far more damage in a fight">Spear</span>' : ''}${p.gear.bow ? '<span class="trait" data-tip="Shoots at range">Bow</span>' : ''}${p.gear.coat ? '<span class="trait" data-tip="Keeps out the cold (+14°)">Parka</span>' : ''}</div>`;
     if (p.prisoner) {
       const from = factionById(sim, p.prisoner.from);
       html += `<h4>Captivity</h4>${this.meter('Resistance', Math.min(1, p.prisoner.resistance / 100), '#ffc890', Math.max(0, Math.round(p.prisoner.resistance)))}
@@ -449,6 +455,35 @@ export class UI {
     const cult = sim.world.colonists().filter((p) => p.cultist);
     if (soc.cultName && cult.length) html += `<div class="neg">Cult</div><div class="neg">${esc(soc.cultName)} (${cult.length})</div>`;
     return html + '</div>';
+  }
+
+  renderTech(force = false) {
+    const sim = this.sim;
+    const t = sim.tech;
+    const era = eraOf(sim);
+    const key = JSON.stringify([t.known, t.current, t.focus, Math.floor(t.progress), era]);
+    if (!force && key === this._techKey) return;
+    this._techKey = key;
+    const cur = t.current ? TECH_BY_ID[t.current] : null;
+    const benches = sim.world.buildingsOf('bench').filter((b) => b.built).length;
+    let html = `<h2>${ERAS[era]}</h2><div class="sub">${t.known.length} of ${TECHS.length} discoveries · ${benches ? `${benches} study` : '<span class="neg">no study built yet</span>'}</div>`;
+    if (cur) {
+      html += `<h4>Studying</h4><div class="tech cur"><span class="ticon">${cur.icon}</span><div class="tbody"><b>${esc(cur.name)}</b>${t.focus === cur.id ? ' <span class="small" style="color:var(--fate)">guided by you</span>' : ''}
+        ${this.meter('Progress', Math.min(1, t.progress / cur.cost), '#a9a2f5', `${Math.floor(t.progress)}/${cur.cost}`)}</div></div>`;
+    }
+    const avail = new Set(available(sim).map((x) => x.id));
+    for (let e = 0; e < ERAS.length; e++) {
+      const locked = e > era;
+      html += `<h4>${ERAS[e]}${locked ? ` <span class="muted">· needs ${ERA_GATE[e]} discoveries of the ${ERAS[e - 1]}</span>` : ''}</h4>`;
+      for (const x of TECHS.filter((y) => y.era === e)) {
+        const known = t.known.includes(x.id);
+        const can = avail.has(x.id);
+        html += `<div class="tech ${known ? 'known' : locked ? 'locked' : ''} ${t.current === x.id ? 'cur' : ''}" ${can ? `data-action="tech-focus" data-id="${x.id}" data-tip="Guide the settlers' minds toward this. Half the progress on any other idea is lost."` : ''}>
+          <span class="ticon">${x.icon}</span><div class="tbody"><b>${esc(x.name)}</b> <span class="small muted">${known ? '✓ known' : `${x.cost} pts`}</span><div class="small muted">${esc(x.desc)}</div></div></div>`;
+      }
+    }
+    html += '<p class="small muted">The colony chooses its own studies. Click an idea to guide their minds; Revelation (Fate) gives a great leap, Dark Age (Wrath) makes them forget.</p>';
+    $('#tab-tech').innerHTML = html;
   }
 
   renderWorld() {

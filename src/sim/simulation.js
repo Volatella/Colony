@@ -3,7 +3,7 @@ import {
   TICKS_PER_HOUR, TICKS_PER_DAY, DAYS_PER_SEASON, DAYS_PER_YEAR, SEASONS, SPECIES, BUILDINGS, TRAITS, T, P,
 } from './defs.js';
 import { RNG } from './rng.js';
-import { World, generateWorld } from './world.js';
+import { World, generateWorld, CROP_IDS } from './world.js';
 import { findPath } from './path.js';
 import {
   makeHuman, makeRaider, makeAnimal, addThought, traitVal, hasTrait, damage, kill, changeOpinion,
@@ -23,6 +23,7 @@ import { serialize, restoreInto } from './save.js';
 import { makeSociety, hourlySociety, dailySociety, societyMood, tryRepent, electLeader } from './society.js';
 import { makeFactions, hourlyFactions, dailyFactions, pickRaider, pickTrader, onRaidStart, changeAttitude, factionById, carryOffCaptive } from './factions.js';
 import { towerVolley } from './combat.js';
+import { makeTech, knows } from './tech.js';
 
 const DISEASES = {
   flu: { name: 'Flu', rate: 0.012, imm: 0.022, drain: 0.15, contagion: 0.02 },
@@ -48,6 +49,7 @@ export class Simulation {
     };
     this.storyteller = makeStoryteller();
     this.society = makeSociety();
+    this.tech = makeTech();
     // a separate stream so neighbours don't perturb world generation
     this.factions = makeFactions(new RNG((this.seed ^ 0x5f3759df) >>> 0));
     if (opts.storyteller) this.storyteller.mode = opts.storyteller;
@@ -275,7 +277,10 @@ export class Simulation {
       const heat = world.warmthAt(p.x, p.y);
       const shelter = world.shelterAt(i);
       // clothing and shelter keep out the cold; only shade and water help with heat
-      const effCold = temp + 10 + heat + (shelter ? 16 : 0) + (p.asleep || p.inBed ? 4 : 0);
+      // a hearth burning in the hut, and a fur parka, keep the worst of winter out
+      const hearth = shelter && this.colony.hearthLit ? 12 : 0;
+      const coat = p.gear?.coat ? 14 : 0;
+      const effCold = temp + 10 + heat + (shelter ? 16 : 0) + hearth + coat + (p.asleep || p.inBed ? 4 : 0);
       const effHeat = temp + heat * 0.5 - (shelter ? 7 : 0) - (world.terrain[i] <= T.WATER ? 8 : 0);
       p.feltTemp = effCold < 5 ? effCold : effHeat > 36 ? effHeat : temp;
       let delta;
@@ -390,7 +395,7 @@ export class Simulation {
     // with no one left standing to help, the downed crawl to the stores and struggle up sooner
     const alone = p.faction === 'colony' && p.kind === 'human' && p.downed && !world.colonists(false).length && !this.raids.some((r) => !r.over);
     if (alone && p.needs.food < 0.25) {
-      const food = ['meal', 'grain', 'berries', 'meat'].find((f) => world.inventory[f] > 0);
+      const food = ['meal', 'bread', 'grain', 'cabbage', 'fish', 'berries', 'meat'].find((f) => world.inventory[f] > 0);
       if (food) {
         world.inventory[food]--;
         p.needs.food = Math.min(1, p.needs.food + 0.6);
@@ -476,6 +481,12 @@ export class Simulation {
     dailySocial(this);
     dailySociety(this);
     dailyFactions(this);
+    // hearths burn wood through the cold; iron tools once the colony can make them
+    if (knows(this, 'hearth') && this.env.temperature < 8 ) {
+      const fires = world.countBuildings((b) => b.built && BUILDINGS[b.type].shelter);
+      world.inventory.wood = Math.max(0, world.inventory.wood - fires * 2);
+    }
+    if (knows(this, 'iron')) for (const p of world.colonists()) if (p.gear.tool) p.ironTools = true;
     if (this.dayOfSeason === 0) {
       const s = SEASONS[this.season];
       if (this.season === 0 && this.day > 0) {
@@ -563,7 +574,7 @@ export class Simulation {
   }
 
   farmTilesOf(crop) {
-    const id = crop === 'grain' ? 1 : 2;
+    const id = CROP_IDS.indexOf(crop);
     let n = 0;
     for (const i of this.farmTiles) if (this.world.farm[i] === id) n++;
     return n;
@@ -725,7 +736,7 @@ export class Simulation {
       caravan.members.push(p.id);
     }
     caravan.goods = {
-      herbs: rng.int(4, 12), iron: rng.int(8, 25), meal: rng.int(10, 30), tools: rng.int(0, 3), weapons: rng.int(0, 2), bows: rng.int(0, 2),
+      herbs: rng.int(4, 12), iron: rng.int(8, 25), meal: rng.int(10, 30), tools: rng.int(0, 3), weapons: rng.int(0, 2), bows: rng.int(0, 2), parkas: this.season >= 2 ? rng.int(1, 4) : rng.int(0, 1),
       grain: rng.int(0, 30),
     };
     this.caravans.push(caravan);
@@ -751,10 +762,10 @@ export class Simulation {
 
   trade(cv) {
     const { world } = this;
-    const VALUE = { wood: 1, stone: 1, iron: 3, berries: 0.6, grain: 0.7, meat: 0.8, meal: 2, herbs: 4, tools: 18, weapons: 14, bows: 10 };
+    const VALUE = { wood: 1, stone: 1, iron: 3, berries: 0.6, grain: 0.7, meat: 0.8, meal: 2, herbs: 4, tools: 18, weapons: 14, bows: 10, hides: 2, parkas: 12, fish: 0.6, cabbage: 0.6, bread: 1.6 };
     const c = this.colony;
     // what the colony can spare
-    const reserve = { wood: c.woodTarget ?? 40, stone: c.stoneTarget ?? 15, meal: c.pop * 4, grain: c.pop * 4, berries: 0, meat: c.pop * 2, iron: 10, herbs: 6, tools: 0, weapons: 0, bows: 0 };
+    const reserve = { wood: c.woodTarget ?? 40, stone: c.stoneTarget ?? 15, meal: c.pop * 4, grain: c.pop * 4, berries: 0, meat: c.pop * 2, iron: 10, herbs: 6, tools: 0, weapons: 0, bows: 0, hides: 8, parkas: 0, fish: c.pop * 2, cabbage: c.pop * 2, bread: c.pop * 4 };
     let budget = 0;
     const spare = {};
     for (const k in VALUE) {
@@ -765,6 +776,7 @@ export class Simulation {
     const bought = [];
     let spent = 0;
     const wishes = ['herbs', 'tools', 'meal', 'iron', 'weapons', 'bows', 'grain'];
+    if (this.season >= 2) wishes.unshift('parkas');
     if (c.foodDays < 6) wishes.unshift('meal', 'grain');
     for (const k of wishes) {
       while (cv.goods[k] > 0 && spent + VALUE[k] <= budget * 0.9) {

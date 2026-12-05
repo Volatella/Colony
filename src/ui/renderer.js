@@ -397,6 +397,28 @@ export class Renderer {
           g.fillRect(X + Wd / 2 - 1.5, Y - 4, 3, 12);
           break;
         }
+        case 'well': {
+          g.fillStyle = 'rgba(0,0,0,0.3)';
+          g.beginPath();
+          g.arc(X + 9, Y + 10, 6.5, 0, Math.PI * 2);
+          g.fill();
+          g.fillStyle = '#8a8a92';
+          g.beginPath();
+          g.arc(X + 8, Y + 8, 6.5, 0, Math.PI * 2);
+          g.fill();
+          g.fillStyle = '#2a4a6a';
+          g.beginPath();
+          g.arc(X + 8, Y + 8, 4, 0, Math.PI * 2);
+          g.fill();
+          g.strokeStyle = '#5a4022';
+          g.lineWidth = 1.2;
+          g.beginPath();
+          g.moveTo(X + 2, Y + 1);
+          g.lineTo(X + 14, Y + 1);
+          g.stroke();
+          g.lineWidth = 1;
+          break;
+        }
         case 'barricade': {
           g.fillStyle = 'rgba(0,0,0,0.3)';
           g.fillRect(X + 2, Y + 9, 13, 5);
@@ -596,6 +618,12 @@ export class Renderer {
       g.moveTo(x + 4, y + 4);
       g.lineTo(x + 6, y - 6);
       g.stroke();
+    }
+    if (p.gear?.coat) {
+      g.fillStyle = '#c8a070';
+      g.beginPath();
+      g.ellipse(x, y - 1 + bob, 4.4 * s, 1.6 * s, 0, 0, Math.PI * 2);
+      g.fill();
     }
     if (p.gear?.bow && !p.child) {
       g.strokeStyle = '#b08850';

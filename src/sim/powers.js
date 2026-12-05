@@ -5,6 +5,7 @@ import { addThought, damage, changeOpinion, hasTrait, traitVal } from './pawn.js
 import { addCondition, setWeather } from './environment.js';
 import { startMentalBreak } from './ai.js';
 import { cheb } from './jobs.js';
+import { addResearch, ensureProject, TECH_BY_ID, eraOf } from './tech.js';
 import { statusOf, changeAttitude, sendAllies, recruitPrisoner } from './factions.js';
 
 export const CATEGORIES = [
@@ -329,6 +330,20 @@ export const POWERS = [
     },
   },
   {
+    id: 'darkage', name: 'Dark Age', icon: '◐', cat: 'wrath', cost: 50, target: 'none', kind: 'wrath',
+    desc: 'Rob the colony of its latest discovery. Knowledge, once lost, must be learned again.',
+    apply(sim) {
+      const t = sim.tech;
+      if (!t.known.length) return 'They know nothing worth forgetting.';
+      const lost = t.known.pop();
+      t.era = eraOf(sim);
+      t.progress = 0;
+      t.current = null;
+      sim.log(`A fog settles over every mind. The secret of ${TECH_BY_ID[lost].name.toLowerCase()} is forgotten.`, 'bad');
+      witness(sim, 0, 0, Infinity, 'wrath', 0.6);
+    },
+  },
+  {
     id: 'wolves', name: 'Wolf Pack', icon: '☾', cat: 'wrath', cost: 20, target: 'none', kind: 'wrath',
     desc: 'A starving wolf pack hunts the settlers.',
     apply(sim) {
@@ -453,6 +468,18 @@ export const POWERS = [
       p.raidLeader = false;
       recruitPrisoner(sim, p, 'hears a voice no one else can, throws down their arms');
       sim.effects.push({ type: 'glow', x: p.x, y: p.y, t: 0, life: 90, color: '#d0c0ff' });
+    },
+  },
+  {
+    id: 'revelation', name: 'Revelation', icon: '✧', cat: 'fate', cost: 30, target: 'none', kind: 'miracle',
+    desc: 'Whisper an idea into the colony\'s dreams: a great leap in their current research.',
+    apply(sim) {
+      const proj = ensureProject(sim);
+      if (!proj) return 'They have learned all there is to learn.';
+      sim.log(`The settlers wake with the same idea, half-remembered from a dream: ${proj.name}.`, 'divine');
+      addResearch(sim, Math.max(40, proj.cost * 0.5));
+      for (const p of sim.world.colonists()) addThought(sim, p, 'discovery');
+      witness(sim, 0, 0, Infinity, 'miracle', 0.4);
     },
   },
   {

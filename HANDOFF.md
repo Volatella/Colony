@@ -37,6 +37,9 @@ This file is the single source of truth for continuing development across sessio
 | `src/sim/market.js` | Prices (`VALUE`, `ANIMAL_PRICE`), what the colony keeps and wants (`reserveOf`, `wishesOf`), `sellSurplus`, `marketDay` every 4 days at a Market Stall. `Simulation.trade` (caravans) uses the same tables. |
 | `src/sim/legacy.js` | Everyone who ever lived (`sim.legacy.people`, `register`, `personOf`, `childrenOf`), deeds and renown (`addDeed`, chronicle matching in `onChronicle`), houses (`houses`, `greatHouse`, `inheritName`, `generations`), heirlooms (`onDeath`, `heirloomBonus`), the yearly history book (`summarizeYear`, `historyText`), the exodus to a daughter village (`startExodus`, `maybeExodus`), `dailyLegacy`. |
 | `src/sim/seas.js` | Docks and boats (`sim.seas.boats`, `jobBuildBoat`, `jobSeaFish`, `jobRowHome`, `berthOf`, `quayOf`, `findDockSite`, `hasCoast`), fish stocks (`world.fish`, `initFish`, daily regrowth), squalls (`startSquall`, `capsize`), voyages (`voyageBoat`, `sendVoyage`), barges (`bargeLanding`), beach landings (`findBeach`), the Leviathan (`spawnLeviathan`, `seaBeastJob`), `tickSeas`/`dailySeas`. |
+| `src/sim/wonders.js` | Late-game wonders (`WONDERS`: library, granary, grandhall, beacon): `lateGame` (day ≥ 40), `wondersUnlocked`, `nextWonder` (the colony's choice or the Director's), `canBegin`, `inspireWonder`, `onWonderBuilt`, `wonderEffects` (research, spoilage, sea risk), `dailyWonders` (the granary's famine reserve). |
+| `src/sim/council.js` | The council of houses (`sim.council`): seating elders of houses with 2+ living members, a proposal each season (`draft`, `describe`), votes by `leaning`, `swayCouncil`, `enact`, feuds (`feudBetween`, `feudMood`, ended by marriage), `dailyCouncil`. |
+| `src/sim/lore.js` | `sim.lore`: the festival calendar (`FESTIVALS`, `festivalToday`, `upcoming`), holy days on miracle anniversaries (`holyDayToday`), myths (`recordPower`, `recordSlaying`, tale-telling, `directorView`), temple dedication (`dedicateTemple`), `loreMood`, the epilogue (`epilogue`, `writeEpilogue`), `hourlyLore`/`dailyLore`. |
 | `src/sim/mods.js` | Mods: `validateMod` (schema with readable, path-prefixed errors), `applyMods` (reset to pristine tables, then lay each mod over them), `resetDefs`, `validateScenario`/`registerScenario`/`normalizeScenario` for custom scenarios, `GOAL_KINDS`, `hashOf`/`modSignature`/`sameMods`. What mods add that the colony acts on by itself is listed in `MODDED` (in `defs.js`). |
 | `src/sim/share.js` | World codes: `encodeWorld`/`decodeWorld` (`PRV1.` + base64url JSON of seed, land, settlers, scenario — a custom one whole — storyteller and mod fingerprints), `worldCodeOf(sim)`. |
 | `src/sim/director.js` | Director progression: domain XP and power tiers (`POWER_TIER`, `lockReason`), faith milestones, temples (`bestTemple`, `favorCap`), scenarios and goals (`SCENARIOS`, `checkGoal`, `goalProgress`), achievements (`ACHIEVEMENTS`). |
@@ -49,6 +52,7 @@ This file is the single source of truth for continuing development across sessio
 | `src/ui/ui.js` | DOM panels: powers, commandments, inspector, colony overview, chronicle, menu, event cards. |
 | `src/ui/minimap.js`, `src/ui/storage.js` | Minimap; localStorage save slots and settings. |
 | `src/ui/audio.js` | `SoundEngine`: procedural WebAudio ambience (wind, rain, drone, birds, crickets), log stingers, power sounds. No asset files. |
+| `src/ui/lateui.js` | Late-game panels: the Colony tab's Calendar, Council (with sway buttons), Wonders (with Inspire) and Tales; a settler's view of the Director; temple dedication; the epilogue dialog. |
 | `src/ui/menus.js` | The Mods and Scenarios menu pages (install/enable/export mods, bundled examples from `mods/index.json`, the scenario editor), `choicesWith` (lands and scenarios on offer with given mods), `optionsFromCode`, save-file export/import. |
 | `mods/` | Example mods (`orchards.json`, `hard-winters.json`) and `index.json`, which lists them for the menu. |
 | `src/ui/tutorial.js` | `Tutorial` hint cards (`STEPS`, remembered in localStorage) and the `HELP_HTML` overlay. |
@@ -78,7 +82,8 @@ Visual-only events go in `sim.effects`; narrative goes through `sim.log(text, ki
 | 10 | Legacy: dynasties, heirlooms, a history book, a second settlement | ✅ Done |
 | 11 | Seas & rivers: boats, fishing grounds, river trade, a coastal biome, storms at sea | ✅ Done |
 | 12 | Modding & sharing: data-driven definitions, a scenario editor, seed and world sharing | ✅ Done |
-| 13 | Late game: wonders, a council of houses, festivals and holy days, the colony's myths | ⏳ Next |
+| 13 | Late game: wonders, a council of houses, festivals and holy days, the colony's myths | ✅ Done |
+| 14 | A rival god: a second Director with its own followers, contested faith and miracles | ⏳ Next |
 
 ### Phase 3 summary (`src/sim/society.js`)
 
@@ -604,6 +609,82 @@ Visual-only events go in `sim.effects`; narrative goes through `sim.log(text, ki
 - **Not done** (from the plan): per-settler skills and traits in the editor (only the count); mods
   that add powers or achievements (they are code).
 
+### Phase 13 summary (`src/sim/wonders.js`, `src/sim/council.js`, `src/sim/lore.js`)
+
+- **Everything new waits for the second year** (`lateGame`: day ≥ 40) and draws nothing from
+  `sim.rng`. Fingerprints of 15 games across all five lands after 12 days match main exactly, and
+  the soak is unchanged. Myths are *recorded* from day one (that is only state), but first told
+  in year 2.
+- **Wonders**: four era-2 great works with the `wonder` flag, raised one at a time (the Great
+  Temple counts) once the colony has 8+ settlers and 40% of the cost in store.
+  - **Great Library** (4×3): research ×1.5, and the history book lists twice as many events per
+    year.
+  - **Great Granary** (4×3): storage 800, spoilage ×0.5, and once a year it opens a 40-grain
+    famine reserve.
+  - **Grand Hall** (4×4): `joy`, mood +4 for everyone, and festivals are held there.
+  - **Great Beacon** (2×2, `coastal`, placed with `placeOnShore`; needs a dock): squall
+    capsizes and voyage losses ×0.5.
+  - The colony picks by need, unless the council or the Director (**Inspire**, 30 Favor, in the
+    Colony tab) has chosen.
+  - Builders' labour is tallied (`b.labour`) so the hardest worker earns a deed. Finishing one
+    gives everyone the `wonderBuilt` thought and counts toward `stats.wonders`.
+  - Each has its own renderer art.
+- **Council of houses** (`sim.council`):
+  - Seated when 3+ houses have 2+ living members (up to 5 seats; each house's oldest adult
+    sits). Seats are re-checked each season, and a dead elder's heir takes the chair.
+  - On day 3 of a season the next house in turn proposes the most pressing of: a commandment,
+    peace with a hostile neighbour, a feud with the last raider's people, which wonder to raise,
+    an exodus (24+ settlers), or a festival.
+  - On day 6 the elders vote by traits, faith, mood and opinion of the proposer, with −3 between
+    feuding houses. A **sway** (15 Favor) adds ±4 to every leaning. A majority carries it.
+  - The proposer's house gets `councilWon`/`councilLost`. A bitter opponent (leaning < −3) may
+    start a **feud**: members' opinions sour by 1 a day down to −30, with a −3 mood. A marriage
+    between the two houses ends the feud, or it is forgotten after two years.
+- **Festivals**: Sowing Day (Spring 3), Midsummer (Summer 5), Harvest Home (Autumn 7) and
+  Midwinter (Winter 5), at 11:00.
+  - A five-hour `festival` gathering at the Grand Hall, tavern or campfire. It uses the existing
+    gathering code in `society.js`, generalised by type, with `startGathering` exported.
+  - Settlers get a meal, extra joy, a little faith, +3 opinion of each other, and the `festival`
+    thought.
+  - The festival is skipped when there are raiders, when meals are under half the population, or
+    when food is under 3 days; everyone then gets `festivalSkipped`.
+  - The council can vote an extra festival.
+- **Myths** (`sim.lore.myths`, max 30):
+  - A power of cost ≥ 15 (miracle or wrath; one per power per 10 days) becomes a titled myth,
+    e.g. "The Manna at Ashgrove" or "How the Smite Came to Maud". Slaying a mythic beast becomes
+    a hero's tale.
+  - Every third day from year 2, the best talker tells the least-told myth (at least a season
+    old) to up to six adults who have not heard it. Miracles add +3 faith; wrath adds +5 fear
+    and +1 faith.
+  - Believers keep `p.myths` (and `p.mythWrath`). `directorView` gives loving, awed, fearful,
+    trusting or doubting, shown in the inspector.
+  - A miracle myth's anniversary is a **holy day** (e.g. Manna Day, the Day the Rain Came): a
+    worship gathering worth ×1.5 Favor, held at its dedicated temple if it has one.
+  - **Dedicating** a temple (20 Favor, from its inspector) adds ×1.15 to its worship.
+- **Epilogue**: `epilogue(sim)` is pure. It returns story lines, score parts (peak population,
+  wonders, renown, faith, myths told, techs, generations, years) and a total.
+  - It is written once, when a scenario is won or after ten years of free play, and the UI shows
+    it as a dialog.
+  - The Goals tab can show it at any time.
+  - The history export gains Wonders, Council and Tales sections.
+- **Achievements** (28): Wonder of the Age, The Elders Speak, A Year of Feasts (8 festivals),
+  Made Myth (10 tellings).
+- **Tests**: `tests/lategame.test.js` (8 tests).
+  - Nothing stirs in year 1.
+  - Wonder choice, inspiration, planning, completion and effects.
+  - A council vote decided by sway.
+  - A feud ended by marriage.
+  - A festival is kept, then skipped.
+  - Myth, telling, holy day and dedication.
+  - The epilogue, and its scenario-victory trigger.
+  - Saves.
+- **Smoke**: the smoke test now leaps a world to year 2 in the Iron Age, checks the Wonders
+  panel, inspires a wonder and opens the epilogue.
+- **Not done** (from the plan): a per-wolf memory of unreachable *grazing* targets, and a
+  10-year soak profile. Hunting already remembers unreachable prey; changing grazing would
+  reshuffle every game's random stream, so it waits for a phase that accepts a balance change.
+  Long games run at about 5–7 s per in-game year headless.
+
 ### Known issues / balance notes
 
 - Cold snaps are mostly solved by hearths and parkas. A colony that loses its hunters before
@@ -625,65 +706,56 @@ Visual-only events go in `sim.effects`; narrative goes through `sim.log(text, ki
 - Squalls are frequent on the coast (about 2 in 40 days). Watch that boat losses stay rare
   (none in 20 seeds × 40 days so far).
 - Early famine in some seeds (seed 2), before the first harvest.
+- The council's fallback proposal is a festival, and lean colonies then skip it, which costs
+  mood. Watch this in long games.
+- Tales are told at midnight, because `dailyLore` runs in the daily tick; the text says "around
+  the fire" all the same.
 - Mods change module-level tables, so only one rule set exists at a time. The menu previews
   other mods by applying them and then restoring the running game's (`choicesWith`,
   `restoreSimRules`). Never run two differently-modded simulations side by side in one page or
   test.
 
-## Next phase: 13 — Late game
+## Next phase: 14 — A rival god
 
-By year three a good colony has every technology and both temples. Then the story thins. Phase
-13 gives long games something to grow into. Mind the RNG notes (Phase 11 and 12 summaries): no new
-`WORK` entries, and no `sim.rng` draws unless the feature is in play. Unmodded games before the
-late game should still match main.
+The Director has had the world to itself. Phase 14 adds a second, unseen power with its own
+will, one the player must contend with rather than control. Mind the RNG notes (Phases 11–13):
+the rival should not stir before it arrives, and an unmodded game without it should match main.
 
-- **Wonders** (new `src/sim/wonders.js`):
-  - Three or four great works besides the Great Temple, each era-2 and each with one lasting
-    effect:
-    - a Library (research +50%, and the history book records more);
-    - a Colossus or Beacon on the coast (raiders from the sea are seen early; voyages are safer);
-    - a Great Granary (spoilage halved, famine relief);
-    - a Grand Hall (the council sits here; mood +).
-  - Built from the `wonder` flag over many days. Use the construction-stage art.
-  - The colony chooses one at a time; the Director can *inspire* a choice (a Fate power).
-  - Each finished wonder is an achievement and a chronicle highlight.
-- **A council of houses**:
-  - Once three houses (`legacy.js` `houses`) each have two or more living members, their elders
-    form a council.
-  - Every season the council votes on a proposal, for example: a new Commandment; war or peace
-    with a faction; which wonder to raise; exodus. Elders vote by traits, opinions and faith.
-  - The Director can sway one vote (Favor) or let it be.
-  - Feuds between houses raise the chance of brawls; a marriage between houses ends a feud.
-  - Show it in a new Colony-tab section and as event cards.
-- **Festivals and holy days**:
-  - A calendar of seasonal festivals: spring sowing, midsummer, harvest home, midwinter.
-  - Plus holy days set by miracles the colony remembers, e.g. "the Day the Rain Came" on the
-    anniversary of a Summon Rain that broke a drought.
-  - On a festival day settlers feast, gather at the temple or campfire, and gain joy, faith and
-    opinion of one another.
-  - Skipped festivals in hard times sour the mood.
-  - Reuse `isRestDay` and the feast code in `society.js`.
-- **Myths about the Director**:
-  - Big deeds become myths with names: miracles, smites, meteors, a slain beast, a saved child.
-    Examples: "The Burning of Hollow Ford", "How the Sky Wept for Ada".
-  - Myths are told around the fire (social chats), change faith or fear in listeners, and are
-    printed in the history book.
-  - A temple can be dedicated to a myth for a small Favor bonus.
-  - Settlers' opinions of the Director (loving, fearful, doubting) follow the myths they believe.
-- **An ending**:
-  - An optional epilogue when a scenario is won, or after year ten in free play. It reads
-    *the Chronicle of <colony>* from the history book, myths and houses, with a score: peak
-    population, wonders, renown, faith, and the Director's grace and wrath.
-- **Performance**: long games now run for years. Add a per-wolf memory of unreachable targets
-  (see known issues), and profile a 10-year soak.
+- **The Rival** (new `src/sim/rival.js`, `sim.rival`):
+  - Another god, with a name, a temperament (jealous, seductive or wrathful) and its own Favor,
+    earned from its followers.
+  - It arrives with a storyteller event in year 2+, or at once in a new scenario, "Two Gods".
+  - It never targets the player directly. It acts on the world with a small set of the existing
+    powers (`usePower` with a `rival` flag, so myths, deeds and the chronicle credit it).
+- **Followers and faith**:
+  - Each settler gains `rivalFaith` beside `faith`. The rival wins converts through its miracles,
+    seductive dreams, and the existing cult (`society.js` cultists become *its* followers, so
+    `cultName` is its name).
+  - Converts pray at their own shrine, which the colony may build or tear down.
+  - Neighbouring factions can belong to either god, which colours diplomacy and raids.
+- **Contested miracles**:
+  - A rival act can be *answered*: within an hour, a counter-power at a discount (rain against
+    its drought, Calm the Waters against its squall). Settlers who witness the answer gain faith
+    in the winner.
+  - Myths record both gods, and `directorView` gains a "torn" view.
+- **The council takes sides**: proposals to ban or honour the rival's shrine, and elders vote by
+  which god they follow. A temple dedicated to a myth of triumph over the rival counts double.
+- **Win and loss**: the Two Gods scenario is won when the rival's followers fall to zero and its
+  last shrine is gone, and lost if it holds a majority for a full year. In free play the rival
+  may depart once it is starved of faith, which becomes a myth of its own.
+- **UI**: a rival panel in the Goals tab (name, temperament, Favor, followers), rival acts
+  marked in the chronicle with their own colour, the answer prompt as an event card with a
+  timer, and settler inspector lines for both faiths.
 - **Tests**:
-  - A wonder is built and grants its effect.
-  - A council vote happens and the Director can sway it.
-  - A festival day raises joy.
-  - A myth is created from a miracle and told.
-  - The epilogue renders.
-  - Unmodded early-game determinism is unchanged.
-- **Check**: run `npm test`, soak and smoke, then a 10-year soak on two seeds for speed.
+  - The rival arrives only when due.
+  - It wins a convert.
+  - An answered miracle shifts faith.
+  - The council votes on its shrine.
+  - The Two Gods scenario is won and lost.
+  - Saves keep the rival.
+  - A game without the rival matches main.
+- **Check**: run `npm test`, soak and smoke. Measure balance over 40 seeds with and without
+  the rival.
 
 ## Later phases (outline)
 
@@ -695,5 +767,6 @@ late game should still match main.
 10. **Legacy** — done.
 11. **Seas & rivers** — done.
 12. **Modding & sharing** — done.
-13. **Late game** — see above.
-14. **Ideas** — seasons of migration (nomad bands joining), a second Director (a rival god with its own followers), a map editor built on the mod system.
+13. **Late game** — done.
+14. **A rival god** — see above.
+15. **Ideas** — seasons of migration (nomad bands joining), a map editor built on the mod system, a per-wolf memory of unreachable grazing ground (a balance change).

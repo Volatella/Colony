@@ -7,6 +7,7 @@ import { bedsFor } from './pawn.js';
 import { an } from './text.js';
 import { husbandryNeeds, wantPen } from './husbandry.js';
 import { wantBoat, findDockSite, hasCoast } from './seas.js';
+import { nextWonder, canBegin } from './wonders.js';
 
 export function updateColonyNeeds(sim) {
   const { world } = sim;
@@ -140,6 +141,9 @@ export function planProjects(sim) {
   const zeal = sim.options.scenario === 'ascension' ? 10 : 0;
   if (eraOf(sim) >= 1 && has('shrine') && !has('temple') && c.pop >= 6 - zeal / 5 && avgFaith(sim) > 45 - zeal) return place(sim, 'temple', 6);
   if (eraOf(sim) >= 2 && has('temple') && !has('greattemple') && c.pop >= 8 - zeal / 5 && avgFaith(sim) > 55 - zeal) return place(sim, 'greattemple', 7);
+  // the wonders of the late game, one at a time (wonders.js)
+  const wonder = nextWonder(sim);
+  if (wonder && canBegin(sim, wonder) && (BUILDINGS[wonder].coastal ? placeOnShore(sim, wonder, 7) : place(sim, wonder, 7))) return;
   // knowledge and the buildings it unlocks
   if (c.pop >= 4 && !has('bench') && has('kitchen')) return place(sim, 'bench', 5);
   if (knows(sim, 'baking') && !has('bakery')) return place(sim, 'bakery', 4);

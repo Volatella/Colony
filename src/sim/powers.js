@@ -6,6 +6,7 @@ import { addCondition, setWeather } from './environment.js';
 import { startMentalBreak } from './ai.js';
 import { cheb } from './jobs.js';
 import { addResearch, ensureProject, TECH_BY_ID, eraOf } from './tech.js';
+import { recordPower } from './lore.js';
 import { statusOf, changeAttitude, sendAllies, recruitPrisoner } from './factions.js';
 import { startFlood, startTornado, startEruption, startRats, startLocusts } from './catastrophes.js';
 import { spawnBeast, raiseRuin } from './wilds.js';
@@ -660,6 +661,7 @@ export function usePower(sim, id, target = {}, free = false) {
     if (power.kind === 'miracle') sim.director.grace += cost;
     if (power.kind === 'wrath') sim.director.wrath += cost;
     gainDomain(sim, power.cat, power.cost, POWERS);
+    recordPower(sim, power, target);
   }
   return null;
 }

@@ -190,14 +190,19 @@ export function leaderOf(sim) {
 
 function canAttend(p, g) {
   if (p.dead || p.downed || p.mental || p.carriedBy || p.faction !== 'colony') return false;
-  if (g.type === 'worship' && (p.cultist || p.faith < 12)) return false;
+  if ((g.type === 'worship' || g.type === 'holyday') && (p.cultist || p.faith < 12)) return false;
   return !g.attended.includes(p.id);
 }
 
-function startGathering(sim, type, site, organizer) {
+/** Begin a gathering: worship, a feast, a festival or a holy day (`opts.name`, `opts.hours`). */
+export function startGathering(sim, type, site, organizer, opts = {}) {
   const soc = sim.society;
-  soc.gathering = { type, site: site.id, organizer: organizer?.id ?? null, start: sim.tick, until: sim.tick + 3 * TICKS_PER_HOUR, attended: [], present: [] };
-  if (type === 'worship') {
+  soc.gathering = { type, site: site.id, organizer: organizer?.id ?? null, start: sim.tick, until: sim.tick + (opts.hours ?? 3) * TICKS_PER_HOUR, attended: [], present: [], name: opts.name ?? null };
+  if (type === 'festival') {
+    sim.log(`${opts.name}! The settlers gather at the ${BUILDINGS[site.type].name.toLowerCase()} to feast, sing and dance.`, 'good', organizer?.id ?? null);
+  } else if (type === 'holyday') {
+    sim.log(`A holy day: ${opts.name}. The faithful gather at the ${BUILDINGS[site.type].name.toLowerCase()} to remember.`, 'divine', organizer?.id ?? null);
+  } else if (type === 'worship') {
     sim.log(`${organizer.first} calls the faithful to worship at the ${BUILDINGS[site.type].name.toLowerCase()}.`, 'divine', organizer.id);
   } else {
     sim.log(`The settlers lay out a feast around the fire${organizer ? `, organised by ${organizer.first}` : ''}.`, 'good', organizer?.id ?? null);
@@ -209,12 +214,15 @@ function endGathering(sim) {
   const g = soc.gathering;
   soc.gathering = null;
   const n = g.present.length;
-  if (g.type === 'worship') {
+  if (g.type === 'worship' || g.type === 'holyday') {
     const site = sim.world.buildings.get(g.site);
-    const mult = site ? BUILDINGS[site.type].worshipMult ?? 1 : 1;
-    const surge = Math.round((n * 3 + (hasCommandment(sim, 'devotion') ? n : 0)) * mult);
+    const mult = site ? (BUILDINGS[site.type].worshipMult ?? 1) * (site.myth ? 1.15 : 1) : 1;
+    const surge = Math.round((n * 3 + (hasCommandment(sim, 'devotion') ? n : 0)) * mult * (g.type === 'holyday' ? 1.5 : 1));
     sim.director.favor = Math.min(sim.director.maxFavor, sim.director.favor + surge);
-    sim.log(n ? `The worship ends. ${n} settler${n > 1 ? 's' : ''} prayed together; your Favor swells (+${surge}).` : 'No one came to worship.', n ? 'divine' : 'info');
+    sim.log(n ? `The ${g.type === 'holyday' ? 'holy day' : 'worship'} ends. ${n} settler${n > 1 ? 's' : ''} prayed together; your Favor swells (+${surge}).` : 'No one came to worship.', n ? 'divine' : 'info');
+  } else if (g.type === 'festival') {
+    sim.lore.festivals = (sim.lore.festivals ?? 0) + (n ? 1 : 0);
+    sim.log(n ? `${g.name} is over. ${n} settlers made merry until the fires burned low.` : `${g.name} passed with no one to keep it.`, 'good');
   } else {
     sim.log(n ? `The feast winds down. ${n} settlers ate, sang and danced.` : 'The feast was a lonely affair.', 'good');
   }
@@ -237,7 +245,9 @@ export function jobAttend(sim, p) {
     maxNodes: 6000,
   });
   const tile = r ? r.end : world.entrance(site);
-  return makeJob('gather', g.type === 'worship' ? 'Worshipping the Director' : 'Feasting', [
+  const pious = g.type === 'worship' || g.type === 'holyday';
+  const label = { worship: 'Worshipping the Director', holyday: `Keeping ${g.name ?? 'a holy day'}`, festival: `Celebrating ${g.name ?? 'a festival'}` }[g.type] ?? 'Feasting';
+  return makeJob('gather', label, [
     { k: 'goto', tile, adj: !r },
     {
       k: 'work',
@@ -246,25 +256,26 @@ export function jobAttend(sim, p) {
         if (!cur || cur !== g) return DONE;
         if (!g.present.includes(p.id)) {
           g.present.push(p.id);
-          if (g.type === 'feast' && sim.world.inventory.meal > 0) {
+          if ((g.type === 'feast' || g.type === 'festival') && sim.world.inventory.meal > 0) {
             sim.world.inventory.meal--;
             p.needs.food = Math.min(1, p.needs.food + 0.9);
           }
         }
-        p.needs.joy = Math.min(1, p.needs.joy + 0.003);
-        if (g.type === 'worship') {
-          p.faith = Math.min(100, p.faith + 0.012 * traitVal(p, 'faith', 1));
+        p.needs.joy = Math.min(1, p.needs.joy + (g.type === 'festival' ? 0.005 : 0.003));
+        if (g.type === 'festival' && !p.cultist) p.faith = Math.min(100, p.faith + 0.003 * traitVal(p, 'faith', 1));
+        if (pious) {
+          p.faith = Math.min(100, p.faith + (g.type === 'holyday' ? 0.018 : 0.012) * traitVal(p, 'faith', 1));
           p.fear = Math.max(0, p.fear - 0.01);
         }
         return RUNNING;
       },
       done: () => {
-        addThought(sim, p, g.type === 'worship' ? 'worship' : 'feast');
-        if (g.type === 'feast') {
+        addThought(sim, p, { worship: 'worship', holyday: 'holyday', festival: 'festival' }[g.type] ?? 'feast');
+        if (g.type === 'feast' || g.type === 'festival') {
           // feasts bring people together
           for (const id of g.present) {
             const o = sim.world.getPawn(id);
-            if (o && o !== p) changeOpinion(p, o, 2);
+            if (o && o !== p) changeOpinion(p, o, g.type === 'festival' ? 3 : 2);
           }
         }
       },

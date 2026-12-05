@@ -32,6 +32,9 @@ import { dailyMarket, VALUE, reserveOf, wishesOf, hasMarket, ANIMAL_PRICE } from
 import { makeSeas, initFish, tickSeas, dailySeas, seaBeastJob, jobRowHome, findBeach, bargeLanding } from './seas.js';
 import { makeDomains, makeGoal, SCENARIOS, favorCap, hourlyDirector } from './director.js';
 import { applyMods, registerScenario } from './mods.js';
+import { makeLore, hourlyLore, dailyLore, recordSlaying, loreMood } from './lore.js';
+import { makeCouncil, dailyCouncil, feudMood } from './council.js';
+import { onWonderBuilt, dailyWonders } from './wonders.js';
 
 const DISEASES = {
   flu: { name: 'Flu', rate: 0.012, imm: 0.022, drain: 0.15, contagion: 0.02 },
@@ -75,6 +78,8 @@ export class Simulation {
     this.artifacts = [];
     this.legacy = makeLegacy();
     this.seas = makeSeas();
+    this.lore = makeLore();
+    this.council = makeCouncil();
     this.onBeastSlain = (a) => {
       beastSlain(this, a);
       if (a.species === 'leviathan') {
@@ -83,6 +88,7 @@ export class Simulation {
       }
       const hero = this.world.getPawn(a.lastHitBy);
       addDeed(this, hero, `Slew the ${SPECIES[a.species].name}`, 20);
+      recordSlaying(this, a, hero);
     };
     this.onPawnDeath = (p) => {
       if (p.faction === 'colony') onDeath(this, p);
@@ -379,6 +385,7 @@ export class Simulation {
     }
     hourlySocial(this);
     hourlySociety(this);
+    hourlyLore(this);
     hourlyFactions(this);
     // favor
     const d = this.director;
@@ -515,6 +522,8 @@ export class Simulation {
     }
     if (this.extinct) add('Alone', -10);
     societyMood(this, p, add);
+    loreMood(this, p, add);
+    feudMood(this, p, add);
     for (const part of parts) m += part.v;
     p.moodParts = parts.sort((a, b) => a.v - b.v);
     p.moodTarget = Math.max(0, Math.min(100, m));
@@ -569,6 +578,10 @@ export class Simulation {
     dailyMarket(this);
     // the families, their deeds and heirlooms, the history book and those who leave
     dailyLegacy(this);
+    // the late game: the council of houses, wonders, tales by the fire
+    dailyCouncil(this);
+    dailyWonders(this);
+    dailyLore(this);
     dailySeas(this);
     // manhunting rages burn out
     for (const a of world.pawns) {
@@ -605,6 +618,7 @@ export class Simulation {
     const def = BUILDINGS[b.type];
     if (b.type === 'grave') return;
     if (!silent) this.log(`The settlers completed ${an(def.name.toLowerCase())}.`, 'good');
+    onWonderBuilt(this, b);
     if (b.type === 'shrine') {
       const first = this.world.buildingsOf('shrine').length === 1;
       if (first) {

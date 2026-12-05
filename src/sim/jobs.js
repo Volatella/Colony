@@ -7,6 +7,7 @@ import { addThought, workSpeed, gainSkill, hasTrait, changeOpinion, traitVal } f
 import { attack } from './combat.js';
 import { makePrisoner } from './factions.js';
 import { knows, addResearch, ensureProject, researchRate } from './tech.js';
+import { wonderEffects } from './wonders.js';
 import { an } from './text.js';
 import { jobSeaFish } from './seas.js';
 
@@ -619,6 +620,7 @@ export function jobConstruct(sim, p) {
         onTick: (s, pp, job, t) => {
           if (!world.buildings.has(site.id)) return FAIL;
           site.progress += workSpeed(p, 'construction');
+          if (def.wonder) (site.labour ??= {})[p.id] = (site.labour[p.id] ?? 0) + 1;
           if (site.progress >= def.work) return DONE;
           return RUNNING;
         },
@@ -1021,7 +1023,7 @@ export function jobResearch(sim, p) {
     {
       k: 'work', ticks: 240, skill: 'social',
       onTick: () => {
-        addResearch(sim, researchRate(p) * 0.04 * (sim.artifacts?.includes('starchart') ? 1.25 : 1));
+        addResearch(sim, researchRate(p) * 0.04 * (sim.artifacts?.includes('starchart') ? 1.25 : 1) * wonderEffects.research(sim));
         return RUNNING;
       },
       done: () => gainSkill(p, 'crafting', 0.5),

@@ -13,6 +13,10 @@ import { HELP_HTML } from './tutorial.js';
 import {
   enabledMods, choicesWith, modsBody, bindMods, scenariosBody, bindScenarios, optionsFromCode, exportSave, importSave, encodeWorld, sameMods,
 } from './menus.js';
+import { lateColonyHtml, pawnLoreHtml, templeHtml, epilogueHtml } from './lateui.js';
+import { swayCouncil } from '../sim/council.js';
+import { inspireWonder } from '../sim/wonders.js';
+import { dedicateTemple } from '../sim/lore.js';
 import { personOf, houses, childrenOf, historyText, summarizeYear } from '../sim/legacy.js';
 import { lockReason, tierOf, domainLevel, DOMAIN_XP, ROMAN, SCENARIOS, goalProgress, FAITH_MILESTONES, avgFaith, ACHIEVEMENTS, newAchievements, bestTemple } from '../sim/director.js';
 
@@ -82,6 +86,19 @@ export class UI {
       else if (a === 'menu-tab') this.showMenuTab(el.dataset.tab);
       else if (a === 'help-close') this.toggleHelp(false);
       else if (a === 'export-history') this.exportHistory();
+      else if (a === 'sway' || a === 'inspire' || a === 'dedicate') {
+        const err = a === 'sway' ? swayCouncil(this.sim, +el.dataset.dir)
+          : a === 'inspire' ? inspireWonder(this.sim, el.dataset.wonder)
+            : dedicateTemple(this.sim, +el.dataset.building, +el.dataset.myth);
+        if (err) this.flashHint(err);
+        this.lastInspect = '';
+        this.update(true);
+      } else if (a === 'epilogue') this.showEpilogue();
+      else if (a === 'epilogue-close') {
+        $('#help').hidden = true;
+        if (this.epilogueResume) this.game.setSpeed(this.epilogueResume);
+        this.epilogueResume = 0;
+      }
       else if (a === 'slot-save') {
         try {
           saveToSlot(el.dataset.slot, this.sim);
@@ -287,6 +304,12 @@ export class UI {
     if (this.tab === 'tech') this.renderTech();
     if (this.tab === 'goals') this.renderGoals();
     this.checkAchievements();
+    // the tale is told once, when the scenario is won or after ten years
+    const ep = sim.lore?.epilogue;
+    if (ep && this.epilogueSeen !== `${sim.seed}:${ep.tick}`) {
+      this.epilogueSeen = `${sim.seed}:${ep.tick}`;
+      if (sim.tick - ep.tick < 1440) this.showEpilogue();
+    }
     if (this.tab === 'chronicle') this.renderChronicle(force);
     const banner = $('#banner');
     if (sim.extinct) {
@@ -430,6 +453,7 @@ export class UI {
         html += `<div class="list-row" data-action="select-pawn" data-pawn="${o.id}"><span class="nm">${esc(o.first)} <span class="muted small">${tag}</span></span><span class="${v >= 0 ? 'pos' : 'neg'}">${Math.round(v)}</span></div>`;
       }
       html += this.familyHtml(p);
+      html += pawnLoreHtml(this.sim, p);
     }
     return html;
   }
@@ -486,6 +510,7 @@ export class UI {
       const sleepers = sim.world.pawns.filter((p) => !p.dead && (p.inBed === b.id || p.job?.bed === b.id));
       html += `<h4>Beds: ${d.beds}</h4>` + sleepers.map((p) => `<div class="list-row" data-action="select-pawn" data-pawn="${p.id}">${esc(p.name)}</div>`).join('');
     }
+    html += templeHtml(sim, b);
     return html;
   }
 
@@ -523,7 +548,7 @@ export class UI {
     html += `<div>Leader</div><div>${leader ? `<span class="list-row" style="display:inline;padding:0" data-action="select-pawn" data-pawn="${leader.id}">♛ ${esc(leader.first)}</span>` : '<span class="muted">none</span>'}</div>`;
     html += `<div>Commandment</div><div>${cmd ? `${cmd.icon} ${esc(cmd.name)}` : '<span class="muted">none</span>'}</div>`;
     const g = soc.gathering;
-    if (g) html += `<div>Gathering</div><div>${g.type === 'worship' ? 'Worship' : 'Feast'} (${g.present.length} present)</div>`;
+    if (g) html += `<div>Gathering</div><div>${esc(g.name ?? (g.type === 'worship' ? 'Worship' : 'Feast'))} (${g.present.length} present)</div>`;
     else if (sim.world.buildingsOf('shrine').length) {
       const days = Math.max(0, (soc.nextWorship - sim.tick) / 1440);
       html += `<div>Next worship</div><div>${days < 0.1 ? 'soon' : `in ~${days.toFixed(1)} days`}</div>`;
@@ -538,13 +563,14 @@ export class UI {
     const sim = this.sim;
     const d = sim.director;
     const key = JSON.stringify([sim.goal, d.domains, d.milestones, Math.round(avgFaith(sim)), sim.world.colonists().length, sim.day, (this.achieved ?? []).length,
-      sim.world.buildingsOf('temple', false).length, sim.world.buildingsOf('greattemple', false).length, d.unlimited]);
+      sim.world.buildingsOf('temple', false).length, sim.world.buildingsOf('greattemple', false).length, d.unlimited, !!sim.lore?.epilogue]);
     if (key === this._goalsKey) return;
     this._goalsKey = key;
     const sc = SCENARIOS[sim.goal?.id] ?? SCENARIOS.sandbox;
     let html = `<h2>${sc.icon} ${esc(sc.name)}</h2><div class="sub">${esc(sc.desc)}</div>`;
     if (sim.goal?.status === 'won') html += '<div class="goal-banner won">♛ Victory — the goal is fulfilled. The world goes on.</div>';
     else if (sim.goal?.status === 'lost') html += '<div class="goal-banner lost">The goal has slipped away. The world goes on.</div>';
+    html += `<button class="small" data-action="epilogue" style="margin:6px 0">${sim.lore?.epilogue ? 'Read the epilogue again' : 'Write the epilogue so far'}</button>`;
     for (const g of goalProgress(sim)) {
       const frac = g.invert ? null : Math.min(1, g.value / g.target);
       html += frac == null ? `<div class="grid2 small"><div>${esc(g.label)}</div><div>${esc(g.text ?? String(g.value))}</div></div>`
@@ -722,6 +748,7 @@ export class UI {
       html += `<div class="list-row" data-action="select-pawn" data-pawn="${p.id}"><span class="dot" style="background:${col}"></span><span class="nm">${esc(p.first)}${p.child ? ' <span class="muted small">(child)</span>' : ''}</span><span class="small muted">${status}</span></div>`;
     }
     html += this.societyHtml();
+    html += lateColonyHtml(sim);
     const c = sim.colony;
     html += `<h4>Stores (${world.storedTotal()}/${world.storageCapacity()})</h4><div class="grid2">`;
     for (const k in world.inventory) if (world.inventory[k] > 0) html += `<div>${esc(ITEMS[k].name)}</div><div>${world.inventory[k]}</div>`;
@@ -1106,6 +1133,14 @@ export class UI {
     else if (!sameMods(mods, enabledMods())) {
       this.flashHint(mods?.length ? `This game was made with ${mods.map((m) => m.name).join(', ')}. Its mods come with it.` : 'This game was made without mods; your mods do not apply to it.');
     }
+  }
+
+  showEpilogue() {
+    const el = $('#help');
+    el.innerHTML = epilogueHtml(this.sim);
+    el.hidden = false;
+    if (this.game.speed) this.epilogueResume = this.game.speed;
+    this.game.setSpeed(0);
   }
 
   saveSettings() {

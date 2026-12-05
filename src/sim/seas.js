@@ -2,6 +2,7 @@
 // water (barges and sea voyages), raiders who land on the beach, and the Leviathan.
 // A boat is crewed by one settler: while aboard (`p.boat`), the settler paths over water.
 import { TICKS_PER_HOUR, TICKS_PER_DAY, T, SPECIES, BUILDINGS } from './defs.js';
+import { wonderEffects } from './wonders.js';
 import { DIRS4, DIRS8 } from './world.js';
 import { findPath } from './path.js';
 import { makeJob, nearestStorage, takeFromStorageToils, hereOf, cheb, nearestBuilding } from './jobs.js';
@@ -415,7 +416,7 @@ function tickSquall(sim) {
   for (const b of boatsAtSea(sim)) {
     const p = world.getPawn(b.crew);
     const deep = p && world.terrain[world.idx(p.x, p.y)] === T.DEEP;
-    if (rng.chance((deep ? 0.05 : 0.02) * (lighthouse ? 0.25 : 1))) capsize(sim, b);
+    if (rng.chance((deep ? 0.05 : 0.02) * (lighthouse ? 0.25 : 1) * wonderEffects.seaRisk(sim))) capsize(sim, b);
   }
 }
 
@@ -439,7 +440,7 @@ function tickVoyages(sim) {
     if (b.state !== 'voyage' || sim.tick < b.away) continue;
     const dock = sim.world.buildings.get(b.dock);
     const lighthouse = sim.world.buildingsOf('lighthouse').some((x) => x.built);
-    if (!dock || sim.rng.chance(lighthouse ? 0.03 : 0.07)) {
+    if (!dock || sim.rng.chance((lighthouse ? 0.03 : 0.07) * wonderEffects.seaRisk(sim))) {
       sim.seas.boats = sim.seas.boats.filter((x) => x !== b);
       sim.seas.lost++;
       sim.log(`The ${b.name} never comes home from ${b.to ?? 'its voyage'}. The sea has taken it.`, 'bad');

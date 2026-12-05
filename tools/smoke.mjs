@@ -52,6 +52,32 @@ const step = async (label, fn) => {
 };
 
 await page.goto(url);
+await step('mods', async () => {
+  await page.click('[data-action="menu-tab"][data-tab="mods"]');
+  await page.waitForSelector('[data-example]');
+  for (const b of await page.locator('[data-example]').all()) {
+    await b.click();
+    await page.waitForSelector('[data-example]');
+  }
+  if ((await page.locator('[data-mod-toggle]').count()) < 2) throw new Error('example mods did not install');
+  await page.fill('#mod-paste', '{"id": "Broken!"}');
+  await page.click('#mod-install');
+  if (await page.locator('#mod-errors').isHidden()) throw new Error('a bad mod was not reported');
+});
+await step('scenario editor', async () => {
+  await page.click('[data-action="menu-tab"][data-tab="scenarios"]');
+  await page.click('#sc-new');
+  await page.fill('#sc-name', 'Smoke Town');
+  await page.fill('#sc-goods', 'wood 50, apples 10');
+  await page.selectOption('#g-kind-1', 'building');
+  await page.fill('#g-target-1', '1');
+  await page.selectOption('#g-what-1', 'b:cidery');
+  await page.click('#sc-save');
+  if ((await page.locator('[data-sc-play]').count()) !== 1) throw new Error('the scenario was not saved');
+  await page.click('[data-sc-play]');
+  const picked = await page.inputValue('#opt-scenario');
+  if (!picked.startsWith('custom:')) throw new Error('Play did not choose the scenario');
+});
 await step('begin', async () => {
   await page.fill('#opt-seed', '4242');
   await page.click('#opt-go');
@@ -80,6 +106,18 @@ await step('pause', async () => {
   await page.keyboard.press(' ');
   if (await page.evaluate(() => window.game.speed !== 0)) await page.keyboard.press(' ');
   if (await page.locator('#paused').isHidden()) throw new Error('pause indicator not shown');
+});
+await step('world code', async () => {
+  const code = await page.evaluate(() => import('./src/sim/share.js').then((m) => m.worldCodeOf(window.game.sim)));
+  const before = await page.evaluate(() => [window.game.sim.colonyName, window.game.sim.options.scenarioDef?.name, window.game.sim.options.mods.length]);
+  await page.goto('about:blank');
+  await page.goto(url + '#w=' + code);
+  await page.click('#opt-from-code');
+  const after = await page.evaluate(() => [window.game.sim.colonyName, window.game.sim.options.scenarioDef?.name, window.game.sim.options.mods.length]);
+  if (JSON.stringify(before) !== JSON.stringify(after)) throw new Error(`the code began a different world: ${before} vs ${after}`);
+  if (before[2] !== 2 || before[1] !== 'Smoke Town') throw new Error('the smoke world was not modded as expected');
+  await page.keyboard.press('4');
+  await page.waitForTimeout(1500);
 });
 const state = await page.evaluate(() => ({
   day: window.game.sim.day,

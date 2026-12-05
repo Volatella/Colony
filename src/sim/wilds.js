@@ -1,6 +1,6 @@
 // The wild world beyond the colony: ruins of an older age, the relics they hide, legendary
 // beasts, and an ecology whose herds breed, migrate and can be hunted out.
-import { TICKS_PER_HOUR, TICKS_PER_DAY, DAYS_PER_SEASON, T, P, TERRAIN, SPECIES, ARTIFACTS } from './defs.js';
+import { TICKS_PER_HOUR, TICKS_PER_DAY, DAYS_PER_SEASON, T, P, TERRAIN, SPECIES, ARTIFACTS, MODDED } from './defs.js';
 import { RNG } from './rng.js';
 import { makeJob, cheb } from './jobs.js';
 import { addThought } from './pawn.js';
@@ -223,6 +223,13 @@ export function dailyEcology(sim) {
       // a few stragglers wander in from the wider land
       sim.spawnAnimals(species, rng.int(2, 3), null, null, false, true);
     }
+  }
+  // creatures that mods bring roam and breed like the herds
+  for (const species of MODDED.fauna) {
+    const wild = SPECIES[species].wild;
+    const n = countOf(world, species);
+    const k = Math.round(wild.capacity * (biome.animals[species] ?? 1) * (winter ? 0.7 : 1));
+    if (n < k && rng.chance(n >= 2 && sim.season <= 1 ? 0.3 : 0.08)) sim.spawnAnimals(species, rng.int(...(wild.herd ?? [1, 2])), null, null, false, true);
   }
   // wolves follow the deer: they thrive where the herds do and drift after them
   const wolves = world.pawns.filter((p) => !p.dead && !p.left && !p.tamed && p.species === 'wolf');

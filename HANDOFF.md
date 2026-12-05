@@ -37,6 +37,8 @@ This file is the single source of truth for continuing development across sessio
 | `src/sim/market.js` | Prices (`VALUE`, `ANIMAL_PRICE`), what the colony keeps and wants (`reserveOf`, `wishesOf`), `sellSurplus`, `marketDay` every 4 days at a Market Stall. `Simulation.trade` (caravans) uses the same tables. |
 | `src/sim/legacy.js` | Everyone who ever lived (`sim.legacy.people`, `register`, `personOf`, `childrenOf`), deeds and renown (`addDeed`, chronicle matching in `onChronicle`), houses (`houses`, `greatHouse`, `inheritName`, `generations`), heirlooms (`onDeath`, `heirloomBonus`), the yearly history book (`summarizeYear`, `historyText`), the exodus to a daughter village (`startExodus`, `maybeExodus`), `dailyLegacy`. |
 | `src/sim/seas.js` | Docks and boats (`sim.seas.boats`, `jobBuildBoat`, `jobSeaFish`, `jobRowHome`, `berthOf`, `quayOf`, `findDockSite`, `hasCoast`), fish stocks (`world.fish`, `initFish`, daily regrowth), squalls (`startSquall`, `capsize`), voyages (`voyageBoat`, `sendVoyage`), barges (`bargeLanding`), beach landings (`findBeach`), the Leviathan (`spawnLeviathan`, `seaBeastJob`), `tickSeas`/`dailySeas`. |
+| `src/sim/mods.js` | Mods: `validateMod` (schema with readable, path-prefixed errors), `applyMods` (reset to pristine tables, then lay each mod over them), `resetDefs`, `validateScenario`/`registerScenario`/`normalizeScenario` for custom scenarios, `GOAL_KINDS`, `hashOf`/`modSignature`/`sameMods`. What mods add that the colony acts on by itself is listed in `MODDED` (in `defs.js`). |
+| `src/sim/share.js` | World codes: `encodeWorld`/`decodeWorld` (`PRV1.` + base64url JSON of seed, land, settlers, scenario — a custom one whole — storyteller and mod fingerprints), `worldCodeOf(sim)`. |
 | `src/sim/director.js` | Director progression: domain XP and power tiers (`POWER_TIER`, `lockReason`), faith milestones, temples (`bestTemple`, `favorCap`), scenarios and goals (`SCENARIOS`, `checkGoal`, `goalProgress`), achievements (`ACHIEVEMENTS`). |
 | `src/sim/combat.js` | Melee and ranged attacks (bows, thrown spears), barricade cover, watchtower volleys. |
 | `src/sim/save.js` | JSON save/load (typed arrays as base64; jobs are dropped and re-chosen). |
@@ -47,6 +49,8 @@ This file is the single source of truth for continuing development across sessio
 | `src/ui/ui.js` | DOM panels: powers, commandments, inspector, colony overview, chronicle, menu, event cards. |
 | `src/ui/minimap.js`, `src/ui/storage.js` | Minimap; localStorage save slots and settings. |
 | `src/ui/audio.js` | `SoundEngine`: procedural WebAudio ambience (wind, rain, drone, birds, crickets), log stingers, power sounds. No asset files. |
+| `src/ui/menus.js` | The Mods and Scenarios menu pages (install/enable/export mods, bundled examples from `mods/index.json`, the scenario editor), `choicesWith` (lands and scenarios on offer with given mods), `optionsFromCode`, save-file export/import. |
+| `mods/` | Example mods (`orchards.json`, `hard-winters.json`) and `index.json`, which lists them for the menu. |
 | `src/ui/tutorial.js` | `Tutorial` hint cards (`STEPS`, remembered in localStorage) and the `HELP_HTML` overlay. |
 | `tools/soak.mjs` | Balance soak: `node tools/soak.mjs [days] [storyteller] [seeds]`. |
 | `tools/smoke.mjs` | Browser smoke test (`npm run smoke [seconds] [shot.png]`): serves the game, starts a world, presses tab keys, help, mute, casts a power, pauses; exits 1 on any console error. |
@@ -73,7 +77,8 @@ Visual-only events go in `sim.effects`; narrative goes through `sim.log(text, ki
 | 9 | Husbandry, cloth & trade: taming, pens, milk and eggs, guard dogs, flax, loom, fine clothes, market and silver, irrigation, millet | ✅ Done |
 | 10 | Legacy: dynasties, heirlooms, a history book, a second settlement | ✅ Done |
 | 11 | Seas & rivers: boats, fishing grounds, river trade, a coastal biome, storms at sea | ✅ Done |
-| 12 | Modding & sharing: data-driven definitions, a scenario editor, seed and world sharing | ⏳ Next |
+| 12 | Modding & sharing: data-driven definitions, a scenario editor, seed and world sharing | ✅ Done |
+| 13 | Late game: wonders, a council of houses, festivals and holy days, the colony's myths | ⏳ Next |
 
 ### Phase 3 summary (`src/sim/society.js`)
 
@@ -518,6 +523,87 @@ Visual-only events go in `sim.effects`; narrative goes through `sim.log(text, ki
   beach); the Leviathan as a deed target for melee (only archers or adjacent defenders reach
   it); a coastal scenario.
 
+### Phase 12 summary (`src/sim/mods.js`, `src/sim/share.js`, `src/ui/menus.js`)
+
+- **Mods** are JSON objects: `{id, name, version, author, desc, items, techs, crops, buildings,
+  species, traits, biomes, scenarios}`. Each table is keyed by id.
+  - A new id adds an entry. An existing id is deep-merged into the built-in entry: objects merge,
+    arrays and values replace, and `null` deletes a field.
+  - New lands take `base` (default temperate) and override what they change. They may set `land`,
+    the phrase used in the arrival line.
+  - Food items a mod adds are raw foods: they join `RAW_FOOD`/`FOOD_ITEMS`, so they are eaten and
+    cooked like berries.
+  - New crops are appended to `CROP_IDS`, which stays append-only.
+- **The schema** (`SCHEMA` in mods.js) lists every field a table accepts, with a type and range.
+  - Unknown fields, unknown sections, unknown item, tech, land or power ids, out-of-range numbers
+    and missing required fields are all reported with their path, e.g. `buildings.keep.w: 8 is
+    out of range (1 to 6)`.
+  - A mod may refer to its own additions.
+  - Behaviour stays in code. Buildings reuse flags (`joy`, `beds`, `storage`, `warmth`, `light`,
+    `worship`, `research`, `craft`, `cook`, `bake`, `medical`, `cover`, `tower`, …). The special
+    ones (`dock`, `pen`, `wonder`) are not offered.
+- **What the colony does with mod content**:
+  - A building with `plan: {pop, max, priority}` is placed by the planner once its tech/era is
+    known, the colony is big enough, and half its cost is in store.
+  - A crop with `plan: {pop, tiles}` is sown after the built-in crops.
+  - A species with `wild: {capacity, herd}` spawns at the start and roams and breeds in
+    `dailyEcology`.
+  - These lists live in `MODDED` (`defs.js`, to avoid an import cycle). They are empty without
+    mods, so **unmodded games draw exactly the same random numbers as before**. Fingerprints of
+    15 games across all five lands after 12 days match main exactly.
+- **Applying**: `new Simulation({mods: [...]})` calls `applyMods` first thing.
+  - Definitions are module-level tables shared by everything, so applying a list first restores
+    the pristine tables (cloned at load), then lays the mods on. `applyMods([])` is a no-op until
+    mods have been used.
+  - Broken mods are skipped and listed in `sim.modProblems`.
+  - **Saves carry the full mod objects** in `options.mods`, so a save always loads by its own rules.
+  - The UI warns (`noteSaveMods`) when a loaded game's mods differ from the ones ticked in the menu.
+- **Scenarios** from mods or the editor are *generic*:
+  - Fields: `{name, icon, desc, biome, colonists, goods, techs, storyteller, banned, goals, days,
+    loseOnExtinct}`.
+  - Goal kinds (`GOAL_KINDS`): `pop`, `era`, `faith`, `years`, `building` (with `building`),
+    `techs`, `item` (with `item`).
+  - Victory comes when every goal is met at once, with someone alive. Defeat comes on extinction
+    (unless `loseOnExtinct` is false) or at the `days` deadline. A scenario with no goals and a
+    deadline is a survival run.
+  - `lockReason` honours `banned`. `goalProgress` shows one row per goal, plus days left.
+  - Editor scenarios are stored in localStorage (`providence.scenarios`). A game started from one
+    gets `options.scenario = 'custom-<id>'` and the def itself in `options.scenarioDef`, so saves
+    and world codes are self-contained.
+- **World codes**: `PRV1.<base64url JSON>`.
+  - They carry seed, land, settlers, scenario (a custom one in full), storyteller, unlimited power,
+    and `[id, hash]` for each mod (mods are not embedded: codes stay short).
+  - "Begin from this code" needs the named mods installed and warns if a hash differs.
+  - `#w=<code>` in the URL fills in the code field.
+  - The new-world page can copy a code for the chosen settings; a running game can copy its own
+    code or a link.
+- **Save files**: Save & load exports the running game as `<colony>-yearN.providence.json` and
+  imports one.
+- **Menu**: new tabs *Mods* (list, enable checkbox, download, remove, bundled examples, paste or
+  upload with error list) and *Scenarios* (list with Play/Edit/Download/Delete, the editor, import).
+  The New world page lists mod and custom scenarios and mod lands, and names the ticked mods.
+- **Examples**:
+  - *Orchards*: the Orcharding tech (bronze), an apple grove crop, apples, and a Cider House that
+    uses `joy`.
+  - *Hard winters*: colder seasons in every land, fiercer wolves, a Winter-born trait, and the
+    Long Winter scenario.
+- **Tests**: `tests/mods.test.js` (11 tests).
+  - Examples are valid.
+  - Schema errors.
+  - Reset restores the tables.
+  - Unmodded determinism across a modded game, and modded determinism.
+  - The planner sows a mod crop and builds a mod building.
+  - A mod land changes generation.
+  - A custom scenario's setup, bans, victory and save.
+  - A deadline defeat.
+  - A mod scenario and mods coming back with a save.
+  - World-code round trip.
+  - Mod creatures.
+- **Smoke**: the smoke test now installs the bundled mods, reports a broken one, builds a scenario
+  in the editor, plays it, then reloads through a `#w=` link and checks the same world begins.
+- **Not done** (from the plan): per-settler skills and traits in the editor (only the count); mods
+  that add powers or achievements (they are code).
+
 ### Known issues / balance notes
 
 - Cold snaps are mostly solved by hearths and parkas. A colony that loses its hunters before
@@ -539,50 +625,65 @@ Visual-only events go in `sim.effects`; narrative goes through `sim.log(text, ki
 - Squalls are frequent on the coast (about 2 in 40 days). Watch that boat losses stay rare
   (none in 20 seeds × 40 days so far).
 - Early famine in some seeds (seed 2), before the first harvest.
+- Mods change module-level tables, so only one rule set exists at a time. The menu previews
+  other mods by applying them and then restoring the running game's (`choicesWith`,
+  `restoreSimRules`). Never run two differently-modded simulations side by side in one page or
+  test.
 
-## Next phase: 12 — Modding & sharing
+## Next phase: 13 — Late game
 
-Providence now has many systems, all hard-coded in `defs.js`, `tech.js`, `powers.js` and
-`director.js`. Phase 12 opens them to players: worlds and rules that can be shared.
+By year three a good colony has every technology and both temples. Then the story thins. Phase
+13 gives long games something to grow into. Mind the RNG notes (Phase 11 and 12 summaries): no new
+`WORK` entries, and no `sim.rng` draws unless the feature is in play. Unmodded games before the
+late game should still match main.
 
-- **Data-driven definitions** (new `src/sim/mods.js`):
-  - Read additions and overrides for `ITEMS`, `CROPS`, `BUILDINGS`, `SPECIES`, `BIOMES`,
-    `TRAITS`, `TECHS` and `SCENARIOS` from a JSON mod object. Validate it with a small schema
-    checker that rejects unknown keys and bad types, with readable errors.
-  - Mods are applied before `new Simulation`.
-  - Code-only behaviour stays in code. Mods may tune numbers and add things built from
-    existing flags (`beds`, `storage`, `light`, `warmth`, `worship`, `dock`, `swims`, …).
-  - Keep `CROP_IDS` stable: append-only. A mod's crops are appended after the built-ins.
-  - The save records which mods were active (`options.mods`: id and version). Loading with
-    different mods warns.
-- **Scenario editor** (UI):
-  - A menu page to build a scenario: name, biome, starting settlers (count, skills,
-    traits), starting goods and techs, storyteller, banned powers, and a goal from the
-    existing goal kinds (population, era, faith, years survived, buildings).
-  - Saved to localStorage, exported and imported as JSON.
-  - `SCENARIOS` gains a custom entry type; `checkGoal` handles the generic goal kinds.
-- **Seed and world sharing**:
-  - A share code (short base64 of `{seed, biome, scenario, mods hash, options}`), with "Copy
-    world code" and "Start from code" in the menu.
-  - The URL hash (`#w=...`) opens the new-game dialog pre-filled.
-  - Export and import full save files (`.providence.json`) from the menu, alongside the
-    localStorage slots.
-- **Mod loading in the browser**: a "Mods" panel to paste or upload JSON, list the active
-  mods, and enable or disable them for the next game. Ship two small example mods in `mods/`:
-  "Hard winters" (colder seasons, more wolves) and "Orchards" (a fruit tree crop and a cider
-  building that reuses the `joy` flag).
-- **Determinism check**: a test that the same seed, biome, scenario and mods give the same
-  colony after 5 days, and that a share code round-trips. Mind the RNG notes in the Phase 11
-  summary: mods that add `WORK` entries or random draws will change streams.
+- **Wonders** (new `src/sim/wonders.js`):
+  - Three or four great works besides the Great Temple, each era-2 and each with one lasting
+    effect:
+    - a Library (research +50%, and the history book records more);
+    - a Colossus or Beacon on the coast (raiders from the sea are seen early; voyages are safer);
+    - a Great Granary (spoilage halved, famine relief);
+    - a Grand Hall (the council sits here; mood +).
+  - Built from the `wonder` flag over many days. Use the construction-stage art.
+  - The colony chooses one at a time; the Director can *inspire* a choice (a Fate power).
+  - Each finished wonder is an achievement and a chronicle highlight.
+- **A council of houses**:
+  - Once three houses (`legacy.js` `houses`) each have two or more living members, their elders
+    form a council.
+  - Every season the council votes on a proposal, for example: a new Commandment; war or peace
+    with a faction; which wonder to raise; exodus. Elders vote by traits, opinions and faith.
+  - The Director can sway one vote (Favor) or let it be.
+  - Feuds between houses raise the chance of brawls; a marriage between houses ends a feud.
+  - Show it in a new Colony-tab section and as event cards.
+- **Festivals and holy days**:
+  - A calendar of seasonal festivals: spring sowing, midsummer, harvest home, midwinter.
+  - Plus holy days set by miracles the colony remembers, e.g. "the Day the Rain Came" on the
+    anniversary of a Summon Rain that broke a drought.
+  - On a festival day settlers feast, gather at the temple or campfire, and gain joy, faith and
+    opinion of one another.
+  - Skipped festivals in hard times sour the mood.
+  - Reuse `isRestDay` and the feast code in `society.js`.
+- **Myths about the Director**:
+  - Big deeds become myths with names: miracles, smites, meteors, a slain beast, a saved child.
+    Examples: "The Burning of Hollow Ford", "How the Sky Wept for Ada".
+  - Myths are told around the fire (social chats), change faith or fear in listeners, and are
+    printed in the history book.
+  - A temple can be dedicated to a myth for a small Favor bonus.
+  - Settlers' opinions of the Director (loving, fearful, doubting) follow the myths they believe.
+- **An ending**:
+  - An optional epilogue when a scenario is won, or after year ten in free play. It reads
+    *the Chronicle of <colony>* from the history book, myths and houses, with a score: peak
+    population, wonders, renown, faith, and the Director's grace and wrath.
+- **Performance**: long games now run for years. Add a per-wolf memory of unreachable targets
+  (see known issues), and profile a 10-year soak.
 - **Tests**:
-  - The schema rejects bad mods.
-  - A mod adds a building that the planner can place (via an existing flag).
-  - A mod-tuned biome changes world generation.
-  - A custom scenario goal completes.
-  - A save remembers its mods.
-  - A share code round-trips.
-- **Check**: with no mods, balance must be identical to main (40 seeds per biome). Run
-  `npm run smoke` after the UI changes.
+  - A wonder is built and grants its effect.
+  - A council vote happens and the Director can sway it.
+  - A festival day raises joy.
+  - A myth is created from a miracle and told.
+  - The epilogue renders.
+  - Unmodded early-game determinism is unchanged.
+- **Check**: run `npm test`, soak and smoke, then a 10-year soak on two seeds for speed.
 
 ## Later phases (outline)
 
@@ -593,5 +694,6 @@ Providence now has many systems, all hard-coded in `defs.js`, `tech.js`, `powers
 9. **Husbandry, cloth & trade** — done.
 10. **Legacy** — done.
 11. **Seas & rivers** — done.
-12. **Modding & sharing** — see above.
-13. **Late game** (idea) — wonders, a council of houses, festivals and a calendar of holy days, and the colony's own myths about the Director.
+12. **Modding & sharing** — done.
+13. **Late game** — see above.
+14. **Ideas** — seasons of migration (nomad bands joining), a second Director (a rival god with its own followers), a map editor built on the mod system.

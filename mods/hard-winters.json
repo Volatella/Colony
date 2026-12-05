@@ -1,0 +1,29 @@
+{
+  "id": "hard-winters",
+  "name": "Hard winters",
+  "version": 1,
+  "author": "Providence",
+  "desc": "Every land's winter bites deeper, wolves grow bold and hungry, and some settlers are born to the cold. Adds the Long Winter scenario.",
+  "biomes": {
+    "temperate": { "temp": [-1, 0, -3, -9] },
+    "tundra": { "temp": [-9, -6, -11, -16], "start": { "parkas": 8, "meat": 40 } },
+    "arid": { "temp": [5, 9, 4, 2] },
+    "marsh": { "temp": [0, -1, -2, -5] },
+    "coast": { "temp": [0, -1, 0, 0], "squall": 1.5 }
+  },
+  "species": {
+    "wolf": { "damage": 9, "hp": 56 }
+  },
+  "traits": {
+    "winterborn": { "name": "Winter-born", "desc": "Grew up in the snows: hardier than most and slow to despair.", "toughness": 0.8, "mood": 3 }
+  },
+  "scenarios": {
+    "longwinter": {
+      "name": "The Long Winter", "icon": "❅", "biome": "tundra", "colonists": 6, "storyteller": "fate",
+      "desc": "Six settlers, two years, the hardest north there is. Keep at least eight alive and learn to keep warm.",
+      "goods": { "wood": 60, "hides": 6 },
+      "goals": [ { "kind": "years", "target": 2 }, { "kind": "pop", "target": 8 } ],
+      "days": 80
+    }
+  }
+}

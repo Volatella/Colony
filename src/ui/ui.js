@@ -10,6 +10,9 @@ import { statusOf, STATUS_LABEL, attitudeColor, factionById } from '../sim/facti
 import { TECHS, ERAS, TECH_BY_ID, eraOf, available, setFocus, ERA_GATE } from '../sim/tech.js';
 import { listSaves, saveToSlot, loadFromSlot, deleteSlot, getSettings, setSettings, getAchievements, setAchievements } from './storage.js';
 import { HELP_HTML } from './tutorial.js';
+import {
+  enabledMods, choicesWith, modsBody, bindMods, scenariosBody, bindScenarios, optionsFromCode, exportSave, importSave, encodeWorld, sameMods,
+} from './menus.js';
 import { personOf, houses, childrenOf, historyText, summarizeYear } from '../sim/legacy.js';
 import { lockReason, tierOf, domainLevel, DOMAIN_XP, ROMAN, SCENARIOS, goalProgress, FAITH_MILESTONES, avgFaith, ACHIEVEMENTS, newAchievements, bestTemple } from '../sim/director.js';
 
@@ -93,6 +96,7 @@ export class UI {
           try {
             this.game.loadGame(data);
             $('#modal').hidden = true;
+            this.noteSaveMods(this.sim.options.mods);
           } catch (err) {
             this.flashHint('Could not load: ' + err.message);
           }
@@ -569,6 +573,8 @@ export class UI {
     const t = bestTemple(sim);
     const building = sim.world.buildingsOf('greattemple', false).find((b) => !b.built) ?? sim.world.buildingsOf('temple', false).find((b) => !b.built);
     html += `<div class="small">${t ? `Worship at the <b>${esc(BUILDINGS[t.type].name)}</b> (Favor ×${t.mult})` : 'No place of worship yet.'}${building ? ` · <span class="pos">a ${esc(BUILDINGS[building.type].name)} is being raised</span>` : ''}</div>`;
+    const mods = sim.options.mods ?? [];
+    if (mods.length) html += `<div class="small muted" style="margin-top:6px">Played with mods: ${mods.map((m) => esc(m.name)).join(', ')}</div>`;
     // achievements
     const got = this.achieved ?? [];
     html += `<h4>Achievements (${got.length}/${ACHIEVEMENTS.length})</h4><div class="achievements">`;
@@ -929,6 +935,8 @@ export class UI {
   // ------------------------------------------------------------ dialogs
   showStart(first = true) {
     this.firstMenu = first;
+    // a shared link (#w=PRV1.…) fills in the world code
+    if (first && /^#w=/.test(location.hash)) this.pendingCode = decodeURIComponent(location.hash.slice(3));
     $('#modal').hidden = false;
     this.showMenuTab('new');
   }
@@ -936,10 +944,19 @@ export class UI {
   showMenuTab(tab) {
     const m = $('#modal');
     const first = this.firstMenu;
-    const tabs = `<div class="menu-tabs">${[['new', 'New world'], ['saves', first ? 'Continue' : 'Save & load'], ['settings', 'Settings']]
+    if (tab !== 'scenarios') this.editing = null;
+    const tabs = `<div class="menu-tabs">${[['new', 'New world'], ['saves', first ? 'Continue' : 'Save & load'], ['mods', 'Mods'], ['scenarios', 'Scenarios'], ['settings', 'Settings']]
       .map(([k, l]) => `<button data-action="menu-tab" data-tab="${k}" class="${tab === k ? 'active' : ''}">${l}</button>`).join('')}</div>`;
     let body = '';
+    let ch = null;
     if (tab === 'new') {
+      const mods = enabledMods();
+      ch = choicesWith(this.sim, mods);
+      const preset = this.preset ?? {};
+      this.preset = null;
+      const sc0 = ch.scenarios.find((x) => x.id === preset.scenario) ?? ch.scenarios[0];
+      const code = this.pendingCode ?? '';
+      this.pendingCode = null;
       body = `<p>A handful of settlers arrive in an untamed land. They will farm, build, hunt, love, quarrel, grieve and pray without any orders from you.
       You are the <b>Director</b>: unseen, unheard, all-powerful. Send rain or drought, miracles or plague, lovers or raiders.
       Your <b>Favor</b> flows from their faith and their fear. Nurture them, test them, or bring them to ruin.</p>
@@ -948,18 +965,25 @@ export class UI {
         <div><label>Founding settlers</label><select id="opt-cols">${[3, 4, 5, 6, 7, 8].map((n) => `<option ${n === 5 ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
       </div>
       <div class="row">
-        <div style="flex:1"><label>Scenario</label><select id="opt-scenario">${Object.entries(SCENARIOS).map(([k, v]) => `<option value="${k}">${v.icon} ${esc(v.name)}</option>`).join('')}</select>
-        <div class="small muted" id="opt-scenario-desc">${esc(SCENARIOS.sandbox.desc)}</div></div>
+        <div style="flex:1"><label>Scenario</label><select id="opt-scenario">${ch.scenarios.map((v) => `<option value="${esc(v.id)}" ${v === sc0 ? 'selected' : ''}>${esc(v.icon)} ${esc(v.name)}${v.custom ? ' (yours)' : v.mod ? ' (mod)' : ''}</option>`).join('')}</select>
+        <div class="small muted" id="opt-scenario-desc">${esc(sc0.desc)}</div></div>
       </div>
       <div class="row">
-        <div style="flex:1"><label>Land</label><select id="opt-biome">${Object.entries(BIOMES).map(([k, v]) => `<option value="${k}">${v.icon} ${esc(v.name)}</option>`).join('')}</select>
-        <div class="small muted" id="opt-biome-desc">${esc(BIOMES.temperate.desc)}</div></div>
+        <div style="flex:1"><label>Land</label><select id="opt-biome" ${sc0.biome ? 'disabled' : ''}>${ch.biomes.map((v) => `<option value="${esc(v.id)}" ${v.id === (sc0.biome ?? 'temperate') ? 'selected' : ''}>${esc(v.icon)} ${esc(v.name)}</option>`).join('')}</select>
+        <div class="small muted" id="opt-biome-desc">${esc(ch.biomes.find((b) => b.id === (sc0.biome ?? 'temperate'))?.desc ?? '')}</div></div>
       </div>
       <div class="row">
         <div><label>Storyteller</label><select id="opt-story">${Object.entries(STORYTELLERS).map(([k, v]) => `<option value="${k}" ${k === 'fate' ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select></div>
         <div><label>Divine power</label><select id="opt-power"><option value="limited">Earned (Favor)</option><option value="unlimited">Unlimited (sandbox)</option></select></div>
       </div>
-      <button class="go" id="opt-go">Begin</button>`;
+      <div class="small muted" style="margin-top:8px">Mods: ${mods.length ? mods.map((m) => `<b>${esc(m.name)}</b>`).join(', ') : 'none'} · <button class="small linkish" data-action="menu-tab" data-tab="mods">change</button></div>
+      <button class="go" id="opt-go">Begin</button>
+      <details class="share" ${code ? 'open' : ''}><summary>World codes — share a world, or begin a friend's</summary>
+        <label>World code</label><input id="opt-code" placeholder="PRV1.…" value="${esc(code)}">
+        <div class="row"><div><button id="opt-from-code" style="width:100%">Begin from this code</button></div>
+        <div><button id="opt-copy" style="width:100%">Copy code for the settings above</button></div></div>
+        ${first ? '' : `<div class="row"><div><button id="opt-copy-current" style="width:100%">Copy this world's code</button></div><div><button id="opt-copy-link" style="width:100%">Copy a link to this world</button></div></div>`}
+      </details>`;
     } else if (tab === 'saves') {
       body = listSaves().map((s) => {
         const label = s.slot === 'auto' ? 'Autosave' : `Slot ${s.slot}`;
@@ -968,7 +992,13 @@ export class UI {
         return `<div class="slot"><div class="info">${label}<br>${info}</div>
           ${canSave ? `<button data-action="slot-save" data-slot="${s.slot}">Save</button>` : ''}
           ${s.empty ? '' : `<button data-action="slot-load" data-slot="${s.slot}">Load</button><button data-action="slot-delete" data-slot="${s.slot}" title="Delete">✕</button>`}</div>`;
-      }).join('');
+      }).join('') + `<h4>Save files</h4><div class="row">
+        ${first ? '' : '<div><button id="save-export" style="width:100%">Export this game (.providence.json)</button></div>'}
+        <div><label class="filebtn">Import a save file<input type="file" id="save-import" accept=".json,application/json" hidden></label></div></div>`;
+    } else if (tab === 'mods') {
+      body = modsBody();
+    } else if (tab === 'scenarios') {
+      body = scenariosBody(this);
     } else {
       const st = this.settings;
       body = `<label class="check"><input type="checkbox" id="set-autosave" ${st.autosave ? 'checked' : ''}> Autosave every in-game day</label>
@@ -983,29 +1013,69 @@ export class UI {
     }
     m.innerHTML = `<div class="dialog"><h1>✦ Providence</h1><div class="tag">A colony that lives by its own will — and a Director who watches over it.</div>
       ${tabs}${body}${first ? '' : '<button style="margin-top:12px;width:100%" id="opt-cancel">Return to the world</button>'}</div>`;
-    $('#opt-go')?.addEventListener('click', () => {
+    const readOptions = () => {
       const seed = parseInt($('#opt-seed').value, 10) || [...$('#opt-seed').value].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
-      m.hidden = true;
-      this.game.newGame({
+      const choice = ch.scenarios.find((x) => x.id === $('#opt-scenario').value);
+      const o = {
         seed,
         colonists: +$('#opt-cols').value,
         storyteller: $('#opt-story').value,
         biome: $('#opt-biome').value,
-        scenario: $('#opt-scenario').value,
+        scenario: choice?.id ?? 'sandbox',
         unlimited: $('#opt-power').value === 'unlimited',
-      });
+        mods: enabledMods(),
+      };
+      if (choice?.custom) {
+        const { id, ...def } = choice.custom;
+        o.scenario = `custom-${id}`;
+        o.scenarioDef = def;
+      }
+      return o;
+    };
+    const begin = (o) => {
+      m.hidden = true;
+      this.game.newGame(o);
+      if (this.sim.modProblems?.length) this.flashHint(`Some mods could not be used: ${this.sim.modProblems.map((p) => p.name).join(', ')}`);
+    };
+    const copy = (text, what) => {
+      const done = () => this.flashHint(`${what} copied.`);
+      if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done, () => { $('#opt-code').value = text; $('#opt-code').select(); });
+      else {
+        $('#opt-code').value = text;
+        $('#opt-code').select();
+      }
+    };
+    $('#opt-go')?.addEventListener('click', () => begin(readOptions()));
+    $('#opt-copy')?.addEventListener('click', () => copy(encodeWorld(readOptions()), 'World code'));
+    $('#opt-copy-current')?.addEventListener('click', () => copy(encodeWorld({ ...this.sim.options, seed: this.sim.seed }), 'World code'));
+    $('#opt-copy-link')?.addEventListener('click', () => copy(`${location.origin}${location.pathname}#w=${encodeWorld({ ...this.sim.options, seed: this.sim.seed })}`, 'Link'));
+    $('#opt-from-code')?.addEventListener('click', () => {
+      try {
+        const { options, notes } = optionsFromCode($('#opt-code').value);
+        begin(options);
+        if (notes.length) this.flashHint(notes.join(' '));
+      } catch (err) {
+        this.flashHint(err.message);
+      }
     });
+    $('#save-export')?.addEventListener('click', () => exportSave(this.sim));
+    $('#save-import')?.addEventListener('change', (e) => {
+      const f = e.target.files?.[0];
+      if (f) f.text().then((text) => importSave(this, text));
+    });
+    if (tab === 'mods') bindMods(this);
+    if (tab === 'scenarios') bindScenarios(this);
     $('#opt-scenario')?.addEventListener('change', (e) => {
-      const sc = SCENARIOS[e.target.value];
+      const sc = ch.scenarios.find((x) => x.id === e.target.value);
       $('#opt-scenario-desc').textContent = sc.desc;
       if (sc.biome) {
         $('#opt-biome').value = sc.biome;
-        $('#opt-biome-desc').textContent = BIOMES[sc.biome].desc;
+        $('#opt-biome-desc').textContent = ch.biomes.find((b) => b.id === sc.biome)?.desc ?? '';
       }
       $('#opt-biome').disabled = !!sc.biome;
     });
     $('#opt-biome')?.addEventListener('change', (e) => {
-      $('#opt-biome-desc').textContent = BIOMES[e.target.value].desc;
+      $('#opt-biome-desc').textContent = ch.biomes.find((b) => b.id === e.target.value)?.desc ?? '';
     });
     $('#opt-cancel')?.addEventListener('click', () => {
       m.hidden = true;
@@ -1027,6 +1097,15 @@ export class UI {
       this.tutorial?.reset();
       this.flashHint('Tutorial hints will appear again.');
     });
+  }
+
+  /** Tell the player when a loaded game plays by mods other than the ones they have ticked. */
+  noteSaveMods(mods = []) {
+    const problems = this.sim.modProblems ?? [];
+    if (problems.length) this.flashHint(`This game's mods have problems and were skipped: ${problems.map((p) => p.name).join(', ')}`);
+    else if (!sameMods(mods, enabledMods())) {
+      this.flashHint(mods?.length ? `This game was made with ${mods.map((m) => m.name).join(', ')}. Its mods come with it.` : 'This game was made without mods; your mods do not apply to it.');
+    }
   }
 
   saveSettings() {

@@ -1,0 +1,24 @@
+{
+  "id": "orchards",
+  "name": "Orchards",
+  "version": 1,
+  "author": "Providence",
+  "desc": "Apple groves and a cider house. Settlers who learn orcharding plant apples, which feed them and keep a while, and raise a cider house where they drink and make merry.",
+  "items": {
+    "apples": { "name": "Apples", "color": "#c8483a", "food": 0.32 }
+  },
+  "techs": {
+    "orchards": { "name": "Orcharding", "icon": "❦", "era": 1, "cost": 90, "desc": "Apple groves that crop for years, and a cider house where the harvest is pressed and drunk." }
+  },
+  "crops": {
+    "apple": { "name": "Apple grove", "days": 9, "yield": 6, "item": "apples", "color": [190, 80, 60], "tech": "orchards", "plan": { "pop": 4, "tiles": 24 } }
+  },
+  "buildings": {
+    "cidery": {
+      "name": "Cider House", "w": 3, "h": 2, "cost": { "wood": 40, "stone": 10 }, "work": 480, "joy": true, "warmth": 4, "light": 4,
+      "tech": "orchards", "color": "#8a5a3a", "roof": "#a0382a",
+      "desc": "Barrels of cider from the orchard. Settlers gather here to drink and sing; recreation is twice as good, and friendships grow.",
+      "plan": { "pop": 5, "max": 1, "priority": 6 }
+    }
+  }
+}

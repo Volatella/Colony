@@ -1,7 +1,7 @@
 // The colony's own mind: what it needs and what it decides to build. The Director never controls this directly.
 import { knows, ensureProject, eraOf } from './tech.js';
 import { CROP_IDS } from './world.js';
-import { BUILDINGS, P, TERRAIN, RAW_FOOD, T } from './defs.js';
+import { BUILDINGS, P, TERRAIN, RAW_FOOD, T, CROPS, MODDED } from './defs.js';
 import { cheb } from './jobs.js';
 import { bedsFor } from './pawn.js';
 import { an } from './text.js';
@@ -111,6 +111,14 @@ export function planProjects(sim) {
   else if (c.pop >= 4 && !sim.farmTilesOf('herbs') && sim.season !== 3) designateFarm(sim, 'herbs', 3, 3);
   else if (knows(sim, 'cabbage') && sim.options.biome !== 'arid' && sim.farmTilesOf('cabbage') < Math.min(40, c.pop * 4)) designateFarm(sim, 'cabbage', 4, 3);
   else if (knows(sim, 'weaving') && c.pop >= 4 && sim.farmTilesOf('flax') < Math.min(24, c.pop * 2) && sim.season !== 3) designateFarm(sim, 'flax', 4, 3);
+  else if (MODDED.crops.length) {
+    // crops that mods bring are sown once the colony knows how and is big enough
+    const crop = MODDED.crops.find((id) => {
+      const d = CROPS[id];
+      return (!d.tech || knows(sim, d.tech)) && c.pop >= (d.plan.pop ?? 1) && (sim.season !== 3 || d.hardy) && sim.farmTilesOf(id) < Math.min(d.plan.tiles ?? 20, c.pop * 3);
+    });
+    if (crop) designateFarm(sim, crop, 4, 3);
+  }
 
   // a full yard chokes everything (nothing can be mined or stored); a new one costs nothing
   if (world.storageFree() < 25 && has('stockpile') < 4) return place(sim, 'stockpile', 0);
@@ -146,6 +154,14 @@ export function planProjects(sim) {
   // the harbour: a dock for the boats, a second once the colony is large, and a lighthouse
   if (knows(sim, 'boats') && hasCoast(sim) && has('dock') < (c.pop >= 14 ? 2 : 1) && world.inventory.wood >= 30 && placeOnShore(sim, 'dock', 5)) return;
   if (knows(sim, 'navigation') && has('dock') && !has('lighthouse') && world.inventory.stone >= 30 && placeOnShore(sim, 'lighthouse', 6)) return;
+  // buildings that mods bring, once they are known and the colony is big enough
+  for (const id of MODDED.buildings) {
+    const d = BUILDINGS[id];
+    const plan = d.plan;
+    if ((d.tech && !knows(sim, d.tech)) || (d.era && eraOf(sim) < d.era) || c.pop < (plan.pop ?? 1) || has(id) >= (plan.max ?? 1)) continue;
+    if (!Object.entries(d.cost).every(([k, n]) => world.inventory[k] >= n * 0.5)) continue;
+    if (place(sim, id, plan.priority ?? 6)) return;
+  }
   // defences, once the colony has learned that raiders come
   if ((sim.stats.raids ?? 0) > 0 && c.pop >= 4) {
     if (!has('watchtower') && world.inventory.wood >= 25) return placeTower(sim);

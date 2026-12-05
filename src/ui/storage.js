@@ -63,3 +63,17 @@ export function getAchievements() {
 export function setAchievements(list) {
   ls()?.setItem(PREFIX + 'achievements', JSON.stringify(list));
 }
+
+// Installed mods ([{ mod, enabled }]) and scenarios made in the editor ([{ id, …def }]).
+function getList(key) {
+  try {
+    const v = JSON.parse(ls()?.getItem(PREFIX + key) ?? '[]');
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
+}
+export const getMods = () => getList('mods');
+export const setMods = (list) => ls()?.setItem(PREFIX + 'mods', JSON.stringify(list));
+export const getCustomScenarios = () => getList('scenarios');
+export const setCustomScenarios = (list) => ls()?.setItem(PREFIX + 'scenarios', JSON.stringify(list));

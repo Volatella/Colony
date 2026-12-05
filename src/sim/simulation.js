@@ -1,6 +1,6 @@
 // The Simulation ties everything together and advances the world one tick (one game minute) at a time.
 import {
-  TICKS_PER_HOUR, TICKS_PER_DAY, DAYS_PER_SEASON, DAYS_PER_YEAR, SEASONS, SPECIES, BUILDINGS, TRAITS, T, P, BIOMES,
+  TICKS_PER_HOUR, TICKS_PER_DAY, DAYS_PER_SEASON, DAYS_PER_YEAR, SEASONS, SPECIES, BUILDINGS, TRAITS, T, P, BIOMES, MODDED,
 } from './defs.js';
 import { RNG } from './rng.js';
 import { World, generateWorld, CROP_IDS } from './world.js';
@@ -31,6 +31,7 @@ import { dailyHusbandry, addLivestock, penCapacity, livestock } from './husbandr
 import { dailyMarket, VALUE, reserveOf, wishesOf, hasMarket, ANIMAL_PRICE } from './market.js';
 import { makeSeas, initFish, tickSeas, dailySeas, seaBeastJob, jobRowHome, findBeach, bargeLanding } from './seas.js';
 import { makeDomains, makeGoal, SCENARIOS, favorCap, hourlyDirector } from './director.js';
+import { applyMods, registerScenario } from './mods.js';
 
 const DISEASES = {
   flu: { name: 'Flu', rate: 0.012, imm: 0.022, drain: 0.15, contagion: 0.02 },
@@ -45,8 +46,16 @@ const SKILL_TITLES = {
 export class Simulation {
   constructor(opts = {}) {
     this.options = { width: 120, height: 80, colonists: 5, popCap: 30, seed: (Math.random() * 1e9) | 0, biome: 'temperate', scenario: 'sandbox', ...opts };
+    // the rules this game is played by: mods first, then a scenario of the player's own
+    this.modProblems = applyMods(this.options.mods ?? []);
+    if (this.options.scenarioDef && registerScenario(this.options.scenario, this.options.scenarioDef)) this.options.scenario = 'sandbox';
     if (!SCENARIOS[this.options.scenario]) this.options.scenario = 'sandbox';
-    if (SCENARIOS[this.options.scenario].biome) this.options.biome = SCENARIOS[this.options.scenario].biome;
+    const scenario = SCENARIOS[this.options.scenario];
+    if (scenario.biome) this.options.biome = scenario.biome;
+    if (scenario.custom && !opts.skipInit) {
+      if (scenario.colonists) this.options.colonists = scenario.colonists;
+      if (scenario.storyteller) this.options.storyteller = scenario.storyteller;
+    }
     if (!BIOMES[this.options.biome]) this.options.biome = 'temperate';
     this.seed = this.options.seed;
     this.rng = new RNG(this.seed);
@@ -84,7 +93,7 @@ export class Simulation {
     };
     // a separate stream so neighbours don't perturb world generation
     this.factions = makeFactions(new RNG((this.seed ^ 0x5f3759df) >>> 0));
-    if (opts.storyteller) this.storyteller.mode = opts.storyteller;
+    if (this.options.storyteller) this.storyteller.mode = this.options.storyteller;
     this.chronicle = [];
     this.effects = [];
     this.farmTiles = new Set();
@@ -145,6 +154,7 @@ export class Simulation {
     for (let k = 0; k < 3; k++) this.spawnAnimals('deer', fauna('deer', rng.int(3, 6)), null, null, false, true);
     this.spawnAnimals('boar', fauna('boar', rng.int(2, 3)), null, null, false, true);
     this.spawnAnimals('wolf', fauna('wolf', rng.int(2, 3)), null, null, false, true);
+    for (const s of MODDED.fauna) this.spawnAnimals(s, fauna(s, rng.int(...(SPECIES[s].wild.herd ?? [2, 4]))), null, null, false, true);
     this.env.temperature = computeTemperature(this);
     updateColonyNeeds(this);
     planProjects(this); // stockpile
@@ -153,9 +163,14 @@ export class Simulation {
     Object.assign(world.inventory, { wood: 70, meal: 20, grain: 25, berries: 10, herbs: 6, stone: 10 });
     for (const [k, n] of Object.entries(biome.start)) world.inventory[k] = (world.inventory[k] ?? 0) + n;
     for (const t of biome.startTech ?? []) if (!this.tech.known.includes(t)) this.tech.known.push(t);
+    const scenario = SCENARIOS[this.options.scenario];
+    if (scenario.custom) {
+      for (const [k, n] of Object.entries(scenario.goods)) world.inventory[k] = (world.inventory[k] ?? 0) + n;
+      for (const t of scenario.techs) if (!this.tech.known.includes(t)) this.tech.known.push(t);
+    }
     for (const p of cols) register(this, p);
     electLeader(this);
-    const land = { temperate: 'a land of deep forests', tundra: 'a cold, wind-scoured tundra', arid: 'a sun-baked steppe', marsh: 'a wet and misty fenland', coast: 'a windswept sea coast' }[this.options.biome];
+    const land = { temperate: 'a land of deep forests', tundra: 'a cold, wind-scoured tundra', arid: 'a sun-baked steppe', marsh: 'a wet and misty fenland', coast: 'a windswept sea coast' }[this.options.biome] ?? biome.land ?? `${an(biome.name.toLowerCase())}`;
     this.log(`${cols.length} settlers arrive in ${land} and name their camp ${this.colonyName}.`, 'info');
     this.log('You are the Director. They cannot see you — but they will feel you.', 'divine');
     this.recordStats();

@@ -1,0 +1,472 @@
+// The Director's powers. Every power spends Favor (unless the sandbox is unlimited) and the
+// settlers react to what they see: miracles build faith, wrath builds fear.
+import { TICKS_PER_DAY, P, T, TERRAIN } from './defs.js';
+import { addThought, damage, changeOpinion, hasTrait, traitVal } from './pawn.js';
+import { addCondition, setWeather } from './environment.js';
+import { startMentalBreak } from './ai.js';
+import { cheb } from './jobs.js';
+
+export const CATEGORIES = [
+  { id: 'grace', name: 'Grace', desc: 'Gifts and mercies' },
+  { id: 'nature', name: 'Nature', desc: 'Sky, soil and beast' },
+  { id: 'wrath', name: 'Wrath', desc: 'Ruin and terror' },
+  { id: 'fate', name: 'Fate', desc: 'Hearts and destinies' },
+];
+
+/** Settlers who see (or hear of) a divine act react to it. */
+export function witness(sim, x, y, radius, kind, strength = 1) {
+  for (const p of sim.world.colonists()) {
+    if (radius !== Infinity && cheb(p.x, p.y, x, y) > radius) continue;
+    const fm = traitVal(p, 'faith', 1);
+    if (kind === 'miracle') {
+      p.faith = Math.min(100, p.faith + 4 * strength * fm);
+      p.fear = Math.max(0, p.fear - 2 * strength);
+      addThought(sim, p, 'miracle');
+    } else {
+      p.fear = Math.min(100, p.fear + 7 * strength * (hasTrait(p, 'brave') ? 0.5 : 1));
+      p.faith = Math.max(0, Math.min(100, p.faith + (hasTrait(p, 'devout') ? 2 : hasTrait(p, 'skeptic') ? -3 : -0.5) * strength));
+      addThought(sim, p, 'wrath');
+    }
+  }
+}
+
+function aliveColonist(sim, pawnId) {
+  const p = sim.world.getPawn(pawnId);
+  return p && !p.dead && p.kind === 'human' && p.faction === 'colony' ? p : null;
+}
+
+export const POWERS = [
+  // ------------------------------------------------------------ grace
+  {
+    id: 'bless', name: 'Blessing', icon: '✦', cat: 'grace', cost: 12, target: 'pawn', kind: 'miracle',
+    desc: 'Heal a settler\'s wounds, ease their sickness and lift their heart.',
+    apply(sim, { pawn }) {
+      const p = aliveColonist(sim, pawn);
+      if (!p) return 'Choose a living settler.';
+      p.hp = Math.min(p.maxHp, p.hp + 45);
+      p.bleeding = 0;
+      for (const i of p.injuries) i.tended = true;
+      if (p.disease) p.disease.immunity += 0.4;
+      if (p.downed && p.hp > p.maxHp * 0.35) p.downed = false;
+      p.faith = Math.min(100, p.faith + 12 * traitVal(p, 'faith', 1));
+      addThought(sim, p, 'blessed');
+      witness(sim, p.x, p.y, 8, 'miracle', 0.5);
+      sim.effects.push({ type: 'glow', x: p.x, y: p.y, t: 0, life: 90, color: '#ffe9a0' });
+      sim.log(`A warm light settles over ${p.first}. They are blessed.`, 'divine', p.id);
+    },
+  },
+  {
+    id: 'inspire', name: 'Inspiration', icon: '☀', cat: 'grace', cost: 25, target: 'none', kind: 'miracle',
+    desc: 'Every settler wakes filled with purpose: +50% work speed and high spirits for a day.',
+    apply(sim) {
+      for (const p of sim.world.colonists()) {
+        addThought(sim, p, 'inspired');
+        p.inspiredUntil = sim.tick + TICKS_PER_DAY;
+      }
+      witness(sim, 0, 0, Infinity, 'miracle', 0.5);
+      sim.log('A wave of inspiration sweeps through the colony.', 'divine');
+    },
+  },
+  {
+    id: 'mend', name: 'Mass Mending', icon: '✚', cat: 'grace', cost: 45, target: 'none', kind: 'miracle',
+    desc: 'All wounds close and all sickness lifts.',
+    apply(sim) {
+      for (const p of sim.world.colonists()) {
+        p.hp = p.maxHp;
+        p.bleeding = 0;
+        p.injuries = [];
+        p.disease = null;
+        p.downed = false;
+        sim.effects.push({ type: 'glow', x: p.x, y: p.y, t: 0, life: 80, color: '#a0ffc0' });
+      }
+      witness(sim, 0, 0, Infinity, 'miracle', 1.2);
+      sim.log('Every wound in the colony closes as if it had never been.', 'divine');
+    },
+  },
+  {
+    id: 'manna', name: 'Manna', icon: '❂', cat: 'grace', cost: 18, target: 'tile', kind: 'miracle',
+    desc: 'Bread falls from the sky: a pile of meals appears.',
+    apply(sim, { tile }) {
+      const { world } = sim;
+      if (!world.passable(tile)) return 'Choose open ground.';
+      world.dropItem(tile, 'meal', sim.rng.int(18, 28));
+      sim.effects.push({ type: 'glow', x: world.tx(tile), y: world.ty(tile), t: 0, life: 80, color: '#fff0c0' });
+      witness(sim, world.tx(tile), world.ty(tile), 15, 'miracle', 0.8);
+      sim.log('Food has fallen from a clear sky.', 'divine');
+    },
+  },
+  {
+    id: 'wanderer', name: 'Lost Soul', icon: '☺', cat: 'grace', cost: 35, target: 'none', kind: 'miracle',
+    desc: 'Guide a wanderer to the colony. They will ask to join.',
+    apply(sim) {
+      const p = sim.spawnWanderer();
+      if (!p) return 'No path into the colony.';
+    },
+  },
+  {
+    id: 'caravan', name: 'Trade Caravan', icon: '⚖', cat: 'grace', cost: 22, target: 'none', kind: 'neutral',
+    desc: 'Steer a merchant caravan toward the colony. They trade surplus for what the colony lacks.',
+    apply(sim) {
+      if (!sim.spawnCaravan()) return 'No path into the colony.';
+    },
+  },
+  {
+    id: 'resurrect', name: 'Resurrection', icon: '☥', cat: 'grace', cost: 80, target: 'tile', kind: 'miracle',
+    desc: 'Raise a fallen settler from their body or grave.',
+    apply(sim, { tile }) {
+      return sim.resurrectAt(tile);
+    },
+  },
+
+  // ------------------------------------------------------------ nature
+  {
+    id: 'rain', name: 'Summon Rain', icon: '☂', cat: 'nature', cost: 8, target: 'none', kind: 'neutral',
+    desc: 'Rain for half a day. Douses fires, breaks droughts, waters crops.',
+    apply(sim) {
+      sim.env.conditions = sim.env.conditions.filter((c) => c.type !== 'drought');
+      setWeather(sim, 'rain', 12);
+      sim.log('Clouds gather at the Director\'s call.', 'divine');
+    },
+  },
+  {
+    id: 'clear', name: 'Clear Skies', icon: '☼', cat: 'nature', cost: 6, target: 'none', kind: 'neutral',
+    desc: 'Banish clouds for half a day.',
+    apply(sim) {
+      setWeather(sim, 'clear', 12);
+      sim.log('The sky clears.', 'divine');
+    },
+  },
+  {
+    id: 'storm', name: 'Thunderstorm', icon: '☈', cat: 'nature', cost: 14, target: 'none', kind: 'wrath',
+    desc: 'A violent storm with stray lightning.',
+    apply(sim) {
+      setWeather(sim, 'storm', 8);
+      sim.log('A storm rolls in, black and rumbling.', 'divine');
+    },
+  },
+  {
+    id: 'harvest', name: 'Bountiful Earth', icon: '❀', cat: 'nature', cost: 20, target: 'area', radius: 4, kind: 'miracle',
+    desc: 'Crops in the area surge toward ripeness and yield half again as much. Wild land sprouts berries.',
+    apply(sim, { tile }) {
+      const { world } = sim;
+      const x0 = world.tx(tile), y0 = world.ty(tile);
+      let crops = 0;
+      for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+        if (dx * dx + dy * dy > 18 || !world.inBounds(x0 + dx, y0 + dy)) continue;
+        const i = world.idx(x0 + dx, y0 + dy);
+        if (world.farm[i]) {
+          world.blessed.add(i);
+          if (world.plant[i] === P.CROP) {
+            world.growth[i] = Math.min(1, world.growth[i] + 0.6);
+            crops++;
+          }
+        } else if (world.plant[i] === P.NONE && TERRAIN[world.terrain[i]].buildable && world.buildingAt[i] < 0 && sim.rng.chance(0.2)) {
+          world.setPlant(i, P.BUSH, 1);
+        } else if (world.plant[i] === P.BUSH) world.growth[i] = 1;
+      }
+      sim.effects.push({ type: 'ring', x: x0, y: y0, r: 4, t: 0, life: 90, color: '#b0ff90' });
+      witness(sim, x0, y0, 12, 'miracle', 0.6);
+      if (crops) for (const p of sim.world.colonists()) addThought(sim, p, 'harvest');
+      sim.log('The earth swells with life.', 'divine');
+    },
+  },
+  {
+    id: 'fertile', name: 'Fertile Season', icon: '❦', cat: 'nature', cost: 30, target: 'none', kind: 'miracle',
+    desc: 'For three days every plant grows at double speed.',
+    apply(sim) {
+      addCondition(sim, 'fertile', 72);
+      sim.log('A fertile season begins. Green things grow with startling speed.', 'divine');
+    },
+  },
+  {
+    id: 'herd', name: 'Call the Herd', icon: '♞', cat: 'nature', cost: 10, target: 'tile', kind: 'neutral',
+    desc: 'Draw a herd of deer (or wild boar) to this spot.',
+    apply(sim, { tile }) {
+      const { world } = sim;
+      if (!world.passable(tile)) return 'Choose open ground.';
+      const n = sim.spawnAnimals(sim.rng.chance(0.75) ? 'deer' : 'boar', sim.rng.int(4, 7), world.tx(tile), world.ty(tile));
+      sim.log(`A herd of ${n} animals wanders in.`, 'divine');
+    },
+  },
+  {
+    id: 'forest', name: 'Verdant Growth', icon: '♣', cat: 'nature', cost: 12, target: 'area', radius: 3, kind: 'neutral',
+    desc: 'A grove of mature trees springs up.',
+    apply(sim, { tile }) {
+      const { world } = sim;
+      const x0 = world.tx(tile), y0 = world.ty(tile);
+      for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+        if (dx * dx + dy * dy > 10 || !world.inBounds(x0 + dx, y0 + dy)) continue;
+        const i = world.idx(x0 + dx, y0 + dy);
+        const t = world.terrain[i];
+        if ((t === T.GRASS || t === T.SOIL || t === T.DIRT || t === T.SAND) && world.plant[i] === P.NONE && world.buildingAt[i] < 0 && !world.farm[i] && sim.rng.chance(0.7)) {
+          if (t === T.DIRT || t === T.SAND) world.setTerrain(i, T.GRASS);
+          world.setPlant(i, P.TREE, sim.rng.range(0.7, 1));
+        }
+      }
+      sim.effects.push({ type: 'ring', x: x0, y: y0, r: 3, t: 0, life: 80, color: '#60d070' });
+      sim.log('A grove rises from the earth.', 'divine');
+    },
+  },
+  {
+    id: 'aurora', name: 'Aurora', icon: '≋', cat: 'nature', cost: 15, target: 'none', kind: 'miracle',
+    desc: 'Lights dance in the sky for a night. Every settler is uplifted.',
+    apply(sim) {
+      addCondition(sim, 'aurora', 14);
+      witness(sim, 0, 0, Infinity, 'miracle', 0.4);
+      sim.log('Ribbons of green and violet light fill the sky.', 'divine');
+    },
+  },
+
+  // ------------------------------------------------------------ wrath
+  {
+    id: 'lightning', name: 'Lightning', icon: 'ϟ', cat: 'wrath', cost: 8, target: 'tile', kind: 'wrath',
+    desc: 'Strike a spot with lightning. Burns, wounds, ignites.',
+    apply(sim, { tile }) {
+      sim.lightning(sim.world.tx(tile), sim.world.ty(tile), true);
+    },
+  },
+  {
+    id: 'wildfire', name: 'Wildfire', icon: '♨', cat: 'wrath', cost: 12, target: 'tile', kind: 'wrath',
+    desc: 'Set the land ablaze.',
+    apply(sim, { tile }) {
+      const { world } = sim;
+      const x0 = world.tx(tile), y0 = world.ty(tile);
+      let lit = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        if (world.inBounds(x0 + dx, y0 + dy) && sim.ignite(world.idx(x0 + dx, y0 + dy), 1)) lit++;
+      }
+      if (!lit) return 'Nothing there will burn.';
+      witness(sim, x0, y0, 14, 'wrath', 0.6);
+      sim.log('Fire erupts from nowhere.', 'divine');
+    },
+  },
+  {
+    id: 'meteor', name: 'Meteor', icon: '☄', cat: 'wrath', cost: 35, target: 'tile', kind: 'wrath',
+    desc: 'Call down a falling star. Devastation, fire — and precious iron.',
+    apply(sim, { tile }) {
+      sim.pendingMeteors.push({ tile, at: sim.tick + 50 });
+      sim.effects.push({ type: 'meteor', x: sim.world.tx(tile), y: sim.world.ty(tile), t: 0, life: 50 });
+    },
+  },
+  {
+    id: 'smite', name: 'Smite', icon: '☠', cat: 'wrath', cost: 25, target: 'pawn', kind: 'wrath',
+    desc: 'Strike down one creature with divine fire.',
+    apply(sim, { pawn }) {
+      const p = sim.world.getPawn(pawn);
+      if (!p || p.dead) return 'Choose a living creature.';
+      sim.effects.push({ type: 'bolt', x: p.x, y: p.y, t: 0, life: 25 });
+      sim.env.flash = 8;
+      if (p.kind === 'human') addThought(sim, p, 'struck');
+      damage(sim, p, 70 + sim.rng.int(0, 60), 'divine wrath', 'burn');
+      witness(sim, p.x, p.y, 16, 'wrath', 1.2);
+      sim.log(`${p.first ?? p.name} is struck down by the Director's hand.`, 'divine', p.id);
+    },
+  },
+  {
+    id: 'plague', name: 'Plague', icon: '☣', cat: 'wrath', cost: 40, target: 'pawn', kind: 'wrath',
+    desc: 'Infect a settler with a contagious, deadly plague.',
+    apply(sim, { pawn }) {
+      const p = aliveColonist(sim, pawn);
+      if (!p) return 'Choose a living settler.';
+      sim.infect(p, 'plague');
+      sim.log(`${p.first} has fallen ill with a wasting plague.`, 'bad', p.id);
+    },
+  },
+  {
+    id: 'raid', name: 'Raiders', icon: '⚔', cat: 'wrath', cost: 35, target: 'none', kind: 'wrath',
+    desc: 'Draw the attention of a raiding gang. Strength grows with the colony.',
+    apply(sim) {
+      if (!sim.spawnRaid(1)) return 'No path into the colony.';
+    },
+  },
+  {
+    id: 'bigraid', name: 'Warband', icon: '⚑', cat: 'wrath', cost: 75, target: 'none', kind: 'wrath',
+    desc: 'A large, well-armed warband descends.',
+    apply(sim) {
+      if (!sim.spawnRaid(2.2)) return 'No path into the colony.';
+    },
+  },
+  {
+    id: 'wolves', name: 'Wolf Pack', icon: '☾', cat: 'wrath', cost: 20, target: 'none', kind: 'wrath',
+    desc: 'A starving wolf pack hunts the settlers.',
+    apply(sim) {
+      const n = sim.spawnAnimals('wolf', sim.rng.int(3, 4) + Math.floor((sim.colony.pop ?? 0) / 5), null, null, true);
+      if (!n) return 'No path into the colony.';
+      sim.log('Howls echo from the treeline. A starving pack is hunting.', 'bad');
+    },
+  },
+  {
+    id: 'coldsnap', name: 'Cold Snap', icon: '❄', cat: 'wrath', cost: 22, target: 'none', kind: 'wrath',
+    desc: 'Two days of bitter, killing cold.',
+    apply(sim) {
+      addCondition(sim, 'coldsnap', 48);
+      sim.log('The temperature plummets. A cold snap has begun.', 'bad');
+    },
+  },
+  {
+    id: 'heatwave', name: 'Heat Wave', icon: '♁', cat: 'wrath', cost: 22, target: 'none', kind: 'wrath',
+    desc: 'Two days of scorching heat.',
+    apply(sim) {
+      addCondition(sim, 'heatwave', 48);
+      sim.log('A heat wave settles over the land.', 'bad');
+    },
+  },
+  {
+    id: 'drought', name: 'Drought', icon: '◌', cat: 'wrath', cost: 22, target: 'none', kind: 'wrath',
+    desc: 'Four rainless days. Crops wither and fires spread.',
+    apply(sim) {
+      addCondition(sim, 'drought', 96);
+      sim.log('The rains have failed. Drought grips the land.', 'bad');
+    },
+  },
+  {
+    id: 'blight', name: 'Blight', icon: '✗', cat: 'wrath', cost: 25, target: 'none', kind: 'wrath',
+    desc: 'A rot sweeps the fields, killing a third of all crops and lingering for two days.',
+    apply(sim) {
+      const { world } = sim;
+      let killed = 0;
+      for (const i of sim.farmTiles) if (world.plant[i] === P.CROP && sim.rng.chance(0.33)) {
+        world.setPlant(i, P.NONE);
+        killed++;
+      }
+      addCondition(sim, 'blight', 48);
+      sim.log(`Blight! ${killed} crops rot where they stand.`, 'bad');
+    },
+  },
+  {
+    id: 'quake', name: 'Earthquake', icon: '≈', cat: 'wrath', cost: 55, target: 'none', kind: 'wrath',
+    desc: 'The ground heaves. Buildings crack, settlers are thrown down, and new iron veins are exposed.',
+    apply(sim) {
+      sim.earthquake();
+    },
+  },
+  {
+    id: 'eclipse', name: 'Eclipse', icon: '●', cat: 'wrath', cost: 18, target: 'none', kind: 'wrath',
+    desc: 'Swallow the sun for half a day. Dread spreads.',
+    apply(sim) {
+      addCondition(sim, 'eclipse', 12);
+      witness(sim, 0, 0, Infinity, 'wrath', 0.8);
+      sim.log('The sun goes dark at midday.', 'bad');
+    },
+  },
+
+  // ------------------------------------------------------------ fate
+  {
+    id: 'cupid', name: 'Kindle Love', icon: '♥', cat: 'fate', cost: 10, target: 'pawn', kind: 'neutral',
+    desc: 'The chosen settler falls for the most compatible single settler, who may love them back.',
+    apply(sim, { pawn }) {
+      const p = aliveColonist(sim, pawn);
+      if (!p || p.child) return 'Choose an adult settler.';
+      const cands = sim.world.colonists().filter((o) => o.id !== p.id && !o.child && o.gender !== p.gender && !o.partner && o.age >= 18);
+      if (!cands.length) return `There is no one for ${p.first} to love.`;
+      cands.sort((a, b) => (b.opinions[p.id] ?? 0) - (a.opinions[p.id] ?? 0));
+      const o = cands[0];
+      if (p.partner) {
+        const old = sim.world.getPawn(p.partner);
+        if (old) {
+          old.partner = null;
+          old.spouse = false;
+          addThought(sim, old, 'heartbroken');
+          changeOpinion(old, p, -40);
+          sim.log(`${p.first} has left ${old.first}.`, 'bad', old.id);
+        }
+      }
+      changeOpinion(p, o, 70);
+      changeOpinion(o, p, 45);
+      p.partner = o.id;
+      o.partner = p.id;
+      p.spouse = o.spouse = false;
+      p.loversSince = o.loversSince = sim.tick;
+      addThought(sim, p, 'newLove');
+      addThought(sim, o, 'newLove');
+      sim.effects.push({ type: 'bubble', icon: '♥', x: p.x, y: p.y, t: 0, life: 160, color: '#ff7aa8' });
+      sim.log(`${p.first} and ${o.first} are suddenly, hopelessly in love.`, 'divine', p.id);
+    },
+  },
+  {
+    id: 'discord', name: 'Sow Discord', icon: '⚡', cat: 'fate', cost: 10, target: 'pawn', kind: 'neutral',
+    desc: 'Poison the chosen settler\'s heart against those around them.',
+    apply(sim, { pawn }) {
+      const p = aliveColonist(sim, pawn);
+      if (!p) return 'Choose a living settler.';
+      for (const o of sim.world.colonists()) {
+        if (o.id === p.id) continue;
+        changeOpinion(p, o, -sim.rng.int(25, 50));
+        changeOpinion(o, p, -sim.rng.int(5, 20));
+      }
+      addThought(sim, p, 'visions');
+      sim.log(`Dark whispers fill ${p.first}'s mind. They glare at their neighbours.`, 'divine', p.id);
+    },
+  },
+  {
+    id: 'madness', name: 'Madness', icon: '✺', cat: 'fate', cost: 15, target: 'pawn', kind: 'wrath',
+    desc: 'Drive a settler into a frenzy.',
+    apply(sim, { pawn }) {
+      const p = aliveColonist(sim, pawn);
+      if (!p || p.downed) return 'Choose a conscious settler.';
+      addThought(sim, p, 'visions');
+      startMentalBreak(sim, p, sim.rng.chance(0.4) ? 3 : 2);
+    },
+  },
+  {
+    id: 'vision', name: 'Divine Vision', icon: '◉', cat: 'fate', cost: 10, target: 'pawn', kind: 'miracle',
+    desc: 'Reveal yourself to one settler. Their faith soars; they may become a prophet.',
+    apply(sim, { pawn }) {
+      const p = aliveColonist(sim, pawn);
+      if (!p) return 'Choose a living settler.';
+      p.faith = Math.min(100, p.faith + 35 * traitVal(p, 'faith', 1));
+      if (p.faith >= 90 && !p.prophet) {
+        p.prophet = true;
+        sim.log(`${p.first} has seen the Director and now preaches as a prophet.`, 'divine', p.id);
+      } else sim.log(`${p.first} has a vision of the Director.`, 'divine', p.id);
+      sim.effects.push({ type: 'glow', x: p.x, y: p.y, t: 0, life: 90, color: '#d0c0ff' });
+    },
+  },
+  {
+    id: 'fertility', name: 'Fertility', icon: '✿', cat: 'fate', cost: 20, target: 'none', kind: 'miracle',
+    desc: 'For five days, couples are far more likely to conceive.',
+    apply(sim) {
+      sim.director.fertility = 5;
+      sim.director.fertilityUntil = sim.tick + 5 * TICKS_PER_DAY;
+      sim.log('Something in the air makes the settlers think of family.', 'divine');
+    },
+  },
+];
+
+export const POWER_BY_ID = Object.fromEntries(POWERS.map((p) => [p.id, p]));
+
+export function powerCost(sim, power) {
+  return sim.director.unlimited ? 0 : power.cost;
+}
+
+/** Use a power. Returns null on success or an error string. */
+export function usePower(sim, id, target = {}, free = false) {
+  const power = POWER_BY_ID[id];
+  if (!power) return 'Unknown power';
+  const cost = free ? 0 : powerCost(sim, power);
+  if (sim.director.favor < cost) return 'Not enough Favor';
+  if (power.target === 'pawn' && target.pawn == null) return 'Choose a target';
+  if ((power.target === 'tile' || power.target === 'area') && target.tile == null) return 'Choose a location';
+  const err = power.apply(sim, target);
+  if (typeof err === 'string') return err;
+  sim.director.favor -= cost;
+  if (!free) {
+    sim.director.used[id] = (sim.director.used[id] ?? 0) + 1;
+    if (power.kind === 'miracle') sim.director.grace += cost;
+    if (power.kind === 'wrath') sim.director.wrath += cost;
+  }
+  return null;
+}
+
+export function directorTitle(sim) {
+  const { grace, wrath } = sim.director;
+  const total = grace + wrath;
+  if (total < 40) return 'The Silent Watcher';
+  const r = grace / total;
+  if (r > 0.85) return 'The Gentle Shepherd';
+  if (r > 0.6) return 'The Benevolent';
+  if (r > 0.4) return 'The Capricious';
+  if (r > 0.15) return 'The Stern Judge';
+  return 'The Wrathful One';
+}
+

@@ -1,0 +1,480 @@
+// DOM user interface: top bar, power palette, inspector, colony overview, chronicle, dialogs.
+import { POWERS, CATEGORIES, POWER_BY_ID, usePower, powerCost, directorTitle } from '../sim/powers.js';
+import { STORYTELLERS } from '../sim/storyteller.js';
+import { TRAITS, SKILLS, BUILDINGS, ITEMS, TERRAIN, P, SEASONS, CROPS } from '../sim/defs.js';
+import { WEATHER, CONDITIONS } from '../sim/environment.js';
+import { describeHealth } from '../sim/pawn.js';
+import { CROP_IDS } from '../sim/world.js';
+
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const $ = (sel) => document.querySelector(sel);
+
+const PAWN_ACTIONS = ['bless', 'vision', 'cupid', 'discord', 'madness', 'plague', 'smite'];
+
+export class UI {
+  constructor(game) {
+    this.game = game;
+    this.tab = 'inspect';
+    this.logFilter = 'all';
+    this.lastInspect = '';
+    this.bind();
+  }
+
+  get sim() {
+    return this.game.sim;
+  }
+  get renderer() {
+    return this.game.renderer;
+  }
+
+  bind() {
+    document.querySelectorAll('#speed button').forEach((b) => b.addEventListener('click', () => this.game.setSpeed(+b.dataset.speed)));
+    document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => this.setTab(b.dataset.tab)));
+    $('#menu-btn').addEventListener('click', () => this.showMenu());
+    // delegated clicks
+    document.body.addEventListener('click', (e) => {
+      const el = e.target.closest('[data-action]');
+      if (!el) return;
+      const a = el.dataset.action;
+      if (a === 'power') this.armPower(el.dataset.id);
+      else if (a === 'cast-on') this.castOn(el.dataset.id, +el.dataset.pawn);
+      else if (a === 'select-pawn') {
+        this.select({ pawn: +el.dataset.pawn });
+        this.game.centerOn(+el.dataset.pawn);
+      } else if (a === 'filter') {
+        this.logFilter = el.dataset.f;
+        this.renderChronicle(true);
+      } else if (a === 'follow') {
+        this.game.follow = this.game.follow ? null : +el.dataset.pawn;
+      }
+    });
+    // tooltips
+    document.body.addEventListener('mouseover', (e) => {
+      const el = e.target.closest('[data-tip]');
+      const tip = $('#tooltip');
+      if (!el) {
+        tip.hidden = true;
+        return;
+      }
+      tip.innerHTML = el.dataset.tip;
+      tip.hidden = false;
+      const r = el.getBoundingClientRect();
+      tip.style.left = Math.min(window.innerWidth - 270, r.right + 8) + 'px';
+      tip.style.top = Math.max(4, r.top) + 'px';
+    });
+  }
+
+  attach(sim) {
+    sim.onLog((e) => this.toast(e));
+    this.buildPowers();
+    this.renderChronicle(true);
+    this.select(null);
+  }
+
+  setTab(t) {
+    this.tab = t;
+    document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === t));
+    document.querySelectorAll('.tab').forEach((s) => s.classList.toggle('active', s.id === 'tab-' + t));
+    this.update(true);
+  }
+
+  // ------------------------------------------------------------ powers
+  buildPowers() {
+    const el = $('#powers');
+    let html = '';
+    for (const c of CATEGORIES) {
+      html += `<div class="cat ${c.id}"><h3 title="${esc(c.desc)}">${esc(c.name)}</h3>`;
+      for (const p of POWERS.filter((x) => x.cat === c.id)) {
+        const tgt = { none: 'Takes effect at once.', tile: 'Click a location.', area: 'Click an area.', pawn: 'Click a creature.' }[p.target];
+        html += `<button class="power" data-action="power" data-id="${p.id}" data-tip="<b>${esc(p.name)}</b><br>${esc(p.desc)}<br><span class='muted'>${tgt}</span>">
+          <span class="icon">${p.icon}</span><span class="name">${esc(p.name)}</span><span class="cost" data-cost="${p.id}"></span></button>`;
+      }
+      html += '</div>';
+    }
+    html += `<div class="storyteller"><h4>Storyteller</h4>
+      <select id="storyteller-select">${Object.entries(STORYTELLERS).map(([k, v]) => `<option value="${k}">${esc(v.name)}</option>`).join('')}</select>
+      <div class="small muted" id="storyteller-desc"></div></div>`;
+    el.innerHTML = html;
+    const sel = $('#storyteller-select');
+    sel.value = this.sim.storyteller.mode;
+    $('#storyteller-desc').textContent = STORYTELLERS[sel.value].desc;
+    sel.addEventListener('change', () => {
+      this.sim.storyteller.mode = sel.value;
+      $('#storyteller-desc').textContent = STORYTELLERS[sel.value].desc;
+    });
+  }
+
+  armPower(id) {
+    const power = POWER_BY_ID[id];
+    const r = this.renderer;
+    if (r.targeting?.power.id === id) return this.disarm();
+    if (this.sim.director.favor < powerCost(this.sim, power)) {
+      this.flashHint('Not enough Favor. Faith and fear replenish it over time.');
+      return;
+    }
+    if (power.target === 'none') {
+      const err = usePower(this.sim, id, {});
+      if (err) this.flashHint(err);
+      this.update(true);
+      return;
+    }
+    r.targeting = { power };
+    $('#view').classList.add('targeting');
+    document.querySelectorAll('.power').forEach((b) => b.classList.toggle('armed', b.dataset.id === id));
+    this.showHint(`${power.icon} ${power.name}: ${power.target === 'pawn' ? 'click a creature' : 'click the map'} · Esc to cancel`);
+  }
+
+  disarm() {
+    this.renderer.targeting = null;
+    $('#view').classList.remove('targeting');
+    document.querySelectorAll('.power').forEach((b) => b.classList.remove('armed'));
+    this.hideHint();
+  }
+
+  /** Called when the map is clicked while a power is armed. */
+  applyTargeted(pick) {
+    const { power } = this.renderer.targeting;
+    let target = {};
+    if (power.target === 'pawn') {
+      if (!pick?.pawn) return this.flashHint('Click on a creature.');
+      target.pawn = pick.pawn;
+    } else {
+      if (pick?.tile == null) {
+        if (pick?.pawn) {
+          const p = this.sim.world.getPawn(pick.pawn);
+          target.tile = this.sim.world.idx(p.x, p.y);
+        } else return;
+      } else target.tile = pick.tile;
+    }
+    const err = usePower(this.sim, power.id, target);
+    if (err) {
+      this.flashHint(err);
+      return;
+    }
+    if (!this.game.shiftHeld) this.disarm();
+    this.update(true);
+  }
+
+  castOn(id, pawnId) {
+    const err = usePower(this.sim, id, { pawn: pawnId });
+    if (err) this.flashHint(err);
+    this.update(true);
+  }
+
+  showHint(text) {
+    const h = $('#hint');
+    h.textContent = text;
+    h.style.display = 'block';
+    clearTimeout(this.hintTimer);
+  }
+  hideHint() {
+    $('#hint').style.display = 'none';
+  }
+  flashHint(text) {
+    this.showHint(text);
+    this.hintTimer = setTimeout(() => {
+      if (this.renderer.targeting) this.armPowerHint();
+      else this.hideHint();
+    }, 2200);
+  }
+  armPowerHint() {
+    const p = this.renderer.targeting?.power;
+    if (p) this.showHint(`${p.icon} ${p.name}: ${p.target === 'pawn' ? 'click a creature' : 'click the map'} · Esc to cancel`);
+  }
+
+  // ------------------------------------------------------------ selection
+  select(sel) {
+    this.renderer.selected = sel;
+    this.lastInspect = '';
+    if (sel) this.setTab('inspect');
+    else this.update(true);
+  }
+
+  // ------------------------------------------------------------ periodic update
+  update(force = false) {
+    const sim = this.sim;
+    this.updateTopbar();
+    if (this.tab === 'inspect') this.renderInspector(force);
+    if (this.tab === 'colony') this.renderColony();
+    if (this.tab === 'chronicle') this.renderChronicle(force);
+    const banner = $('#banner');
+    if (sim.extinct) {
+      banner.hidden = false;
+      banner.innerHTML = `<h2>${esc(sim.colonyName)} has fallen</h2><div class="muted">No settler remains. Guide a Lost Soul here, raise the dead — or begin anew from the menu.</div>`;
+    } else banner.hidden = true;
+  }
+
+  updateTopbar() {
+    const sim = this.sim;
+    $('#colony-name').textContent = sim.colonyName;
+    $('#clock').textContent = sim.dateString();
+    const w = WEATHER[sim.env.weather];
+    $('#weather').textContent = `${w.name} · ${Math.round(sim.env.temperature)}°C`;
+    $('#conditions').innerHTML = sim.env.conditions.map((c) => `<span class="chip" data-tip="${esc(CONDITIONS[c.type].desc)}">${esc(CONDITIONS[c.type].name)}</span>`).join('');
+    const d = sim.director;
+    $('#favor .fill').style.width = `${d.unlimited ? 100 : (100 * d.favor) / d.maxFavor}%`;
+    $('#favor .val').textContent = d.unlimited ? '∞ unlimited' : `${Math.floor(d.favor)}/${d.maxFavor} (+${(d.regen ?? 0).toFixed(1)}/h)`;
+    $('#director-title').textContent = directorTitle(sim);
+    document.querySelectorAll('#speed button').forEach((b) => b.classList.toggle('active', +b.dataset.speed === this.game.speed));
+    document.querySelectorAll('.power').forEach((b) => {
+      const p = POWER_BY_ID[b.dataset.id];
+      const cost = powerCost(sim, p);
+      b.disabled = d.favor < cost;
+      const c = b.querySelector('.cost');
+      c.textContent = d.unlimited ? '' : cost;
+    });
+  }
+
+  meter(label, v, color, num) {
+    const pct = Math.max(0, Math.min(1, v)) * 100;
+    return `<div class="meter"><span class="lbl">${label}</span><div class="track"><div style="width:${pct}%;background:${color}"></div></div><span class="num">${num ?? Math.round(pct)}</span></div>`;
+  }
+
+  renderInspector(force) {
+    const sim = this.sim;
+    const sel = this.renderer.selected;
+    let html = '';
+    if (!sel) {
+      html = `<h2>The Director</h2><div class="sub">${esc(directorTitle(sim))}</div>
+        <p class="muted">You watch over <b>${esc(sim.colonyName)}</b>. The settlers live by their own will — they farm, build, love, quarrel and pray. You cannot command them. You can only shape their world.</p>
+        <p class="muted">Click a settler, animal, building or patch of land to inspect it. Use the powers on the left to bless or ruin.</p>
+        <h4>Controls</h4>
+        <div class="small muted">Drag or WASD to pan · Wheel to zoom · Space to pause · 1–4 speed · Esc cancel · Shift+click to cast repeatedly · F follow selected</div>`;
+    } else if (sel.pawn) html = this.inspectPawn(sel.pawn);
+    else if (sel.building) html = this.inspectBuilding(sel.building, sel.tile);
+    else if (sel.tile != null) html = this.inspectTile(sel.tile);
+    if (force || html !== this.lastInspect) {
+      $('#tab-inspect').innerHTML = html;
+      this.lastInspect = html;
+    }
+  }
+
+  inspectPawn(id) {
+    const sim = this.sim;
+    const p = sim.world.getPawn(id);
+    if (!p) return '<p class="muted">Gone.</p>';
+    if (p.kind === 'animal') {
+      return `<h2>${esc(p.name)}</h2><div class="sub">${p.manhunter ? '<span class="neg">Manhunting</span> · ' : ''}${p.dead ? 'Dead' : esc(p.job?.label ?? 'Resting')}</div>
+        ${this.meter('Health', p.hp / p.maxHp, '#6c4', Math.round(p.hp))}
+        ${this.meter('Hunger', p.needs.food, '#e0a040')}
+        <div class="actions">${['smite', 'bless'].map((a) => this.actionBtn(a, p)).join('')}</div>`;
+    }
+    const facLabel = p.faction === 'raiders' ? '<span class="neg">Raider</span>' : p.faction === 'traders' ? 'Merchant' : p.faction === 'gone' ? 'Deserter' : 'Settler';
+    const ageLabel = p.child ? `child, ${Math.floor(p.age)}` : `${Math.floor(p.age)}`;
+    let html = `<h2>${esc(p.name)} ${p.prophet ? '<span title="Prophet">☼</span>' : ''}</h2>
+      <div class="sub">${facLabel} · ${p.gender === 'f' ? 'Female' : 'Male'}, ${ageLabel} · ${esc(describeHealth(p))}</div>`;
+    if (p.dead) return html + `<p class="muted">Died of ${esc(p.deathCause)} on ${esc(sim.dateString(p.deathTick))}.</p><p class="muted small">Use Resurrection on their body or grave to bring them back.</p>`;
+    html += `<div><b>${p.mental ? `<span class="neg">${esc(p.job?.label ?? 'Mental break')}</span>` : esc(p.job?.label ?? 'Idle')}</b>${p.carry ? ` <span class="muted">(carrying ${p.carry.qty} ${esc(ITEMS[p.carry.type].name.toLowerCase())})</span>` : ''}</div>`;
+    html += `<div class="traits">${p.traits.map((t) => `<span class="trait" data-tip="${esc(TRAITS[t].desc)}">${esc(TRAITS[t].name)}</span>`).join('')}
+      ${p.gear.tool ? '<span class="trait" data-tip="Works 30% faster">Tools</span>' : ''}${p.gear.weapon ? '<span class="trait" data-tip="Deals far more damage in a fight">Spear</span>' : ''}</div>`;
+    if (p.faction === 'colony') {
+      html += `<div class="actions">${PAWN_ACTIONS.map((a) => this.actionBtn(a, p)).join('')}<button data-action="follow" data-pawn="${p.id}">${this.game.follow === p.id ? 'Unfollow' : 'Follow'}</button></div>`;
+      html += '<h4>Mood</h4>' + this.meter('Mood', p.mood / 100, p.mood < 25 ? '#e05a4a' : p.mood < 45 ? '#e0b040' : '#6cc070', Math.round(p.mood));
+      html += '<div class="thoughts">' + (p.moodParts ?? []).map((t) => `<div><span>${esc(t.label)}</span><span class="${t.v >= 0 ? 'pos' : 'neg'}">${t.v > 0 ? '+' : ''}${t.v}</span></div>`).join('') + '</div>';
+      html += '<h4>Needs</h4>' + this.meter('Food', p.needs.food, '#e0a040') + this.meter('Rest', p.needs.rest, '#70a0e0') +
+        this.meter('Recreation', p.needs.joy, '#c080e0') + this.meter('Comfort', p.needs.warmth, '#e07050');
+      html += '<h4>Spirit</h4>' + this.meter('Faith', p.faith / 100, '#f3d98b') + this.meter('Fear', p.fear / 100, '#a05050');
+    } else {
+      html += `<div class="actions">${['smite', 'madness', 'bless'].map((a) => this.actionBtn(a, p)).join('')}</div>`;
+    }
+    html += '<h4>Health</h4>' + this.meter('Health', p.hp / p.maxHp, p.hp > 50 ? '#6c4' : '#e43', Math.round(p.hp));
+    if (p.bleeding > 0.05) html += `<div class="neg small">Bleeding (${p.bleeding.toFixed(1)}/h)</div>`;
+    if (p.disease) html += this.meter(esc(p.disease.name), p.disease.sev, '#9fe070') + this.meter('Immunity', p.disease.immunity, '#70c0e0');
+    if (p.pregnant) html += '<div class="pos small">Expecting a child</div>';
+    if (p.injuries.length) html += `<div class="small muted">${p.injuries.length} wound${p.injuries.length > 1 ? 's' : ''}${p.injuries.every((i) => i.tended) ? ' (tended)' : ''}</div>`;
+    if (p.faction === 'colony') {
+      html += '<h4>Skills</h4><div class="grid2">' + SKILLS.map((s) => `<div>${s[0].toUpperCase() + s.slice(1)}</div><div>${'▮'.repeat(Math.round(p.skills[s] / 2))}<span class="muted"> ${Math.floor(p.skills[s])}</span></div>`).join('') + '</div>';
+      const rels = Object.entries(p.opinions).map(([id, v]) => ({ o: sim.world.getPawn(+id), v })).filter((r) => r.o && !r.o.dead && r.o.faction === 'colony' && Math.abs(r.v) >= 8)
+        .sort((a, b) => Math.abs(b.v) - Math.abs(a.v)).slice(0, 7);
+      html += '<h4>Relationships</h4>';
+      if (!rels.length) html += '<div class="muted small">No strong feelings yet.</div>';
+      for (const { o, v } of rels) {
+        let tag = v > 60 ? 'Close friend' : v > 25 ? 'Friend' : v < -50 ? 'Rival' : v < -20 ? 'Dislikes' : v > 0 ? 'Acquaintance' : 'Cool';
+        if (p.partner === o.id) tag = p.spouse ? 'Spouse' : 'Lover';
+        if (p.parents.includes(o.id)) tag = 'Parent';
+        if (o.parents.includes(p.id)) tag = 'Child';
+        html += `<div class="list-row" data-action="select-pawn" data-pawn="${o.id}"><span class="nm">${esc(o.first)} <span class="muted small">${tag}</span></span><span class="${v >= 0 ? 'pos' : 'neg'}">${Math.round(v)}</span></div>`;
+      }
+    }
+    return html;
+  }
+
+  actionBtn(id, p) {
+    const power = POWER_BY_ID[id];
+    const cost = powerCost(this.sim, power);
+    return `<button class="${power.cat}" data-action="cast-on" data-id="${id}" data-pawn="${p.id}" ${this.sim.director.favor < cost ? 'disabled' : ''} data-tip="${esc(power.desc)}">${power.icon} ${esc(power.name)}${cost ? ` <span class="muted">${cost}</span>` : ''}</button>`;
+  }
+
+  inspectBuilding(id, tile) {
+    const sim = this.sim;
+    const b = sim.world.buildings.get(id);
+    if (!b) return this.inspectTile(tile);
+    const d = BUILDINGS[b.type];
+    let html = `<h2>${esc(d.name)}</h2><div class="sub">${esc(d.desc)}</div>`;
+    if (b.type === 'grave') {
+      return html + `<p>Here lies <b>${esc(b.epitaph ?? 'someone')}</b>${b.faction === 'raiders' ? ', a raider' : ''}.</p>${b.died ? `<div class="muted small">Died ${esc(sim.dateString(b.died))}</div>` : ''}`;
+    }
+    if (!b.built) {
+      html += this.meter('Progress', b.progress / d.work, '#7fd0ff');
+      for (const k in d.cost) html += `<div class="small">${esc(ITEMS[k].name)}: ${b.delivered[k] ?? 0} / ${d.cost[k]}</div>`;
+    } else {
+      html += this.meter('Condition', b.hp / 100, b.hp > 60 ? '#6c4' : '#e43');
+    }
+    if (d.storage) {
+      html += `<h4>Colony stores (${sim.world.storedTotal()}/${sim.world.storageCapacity()})</h4><div class="grid2">`;
+      for (const k in sim.world.inventory) if (sim.world.inventory[k] > 0) html += `<div>${esc(ITEMS[k].name)}</div><div>${sim.world.inventory[k]}</div>`;
+      html += '</div>';
+    }
+    if (d.beds) {
+      const sleepers = sim.world.pawns.filter((p) => !p.dead && (p.inBed === b.id || p.job?.bed === b.id));
+      html += `<h4>Beds: ${d.beds}</h4>` + sleepers.map((p) => `<div class="list-row" data-action="select-pawn" data-pawn="${p.id}">${esc(p.name)}</div>`).join('');
+    }
+    return html;
+  }
+
+  inspectTile(i) {
+    const { world } = this.sim;
+    const t = TERRAIN[world.terrain[i]];
+    let html = `<h2>${esc(t.name)}</h2><div class="sub">(${world.tx(i)}, ${world.ty(i)}) · Fertility ${Math.round(t.fert * 100)}%</div>`;
+    const p = world.plant[i];
+    if (p === P.TREE) html += `<div>Tree (${Math.round(world.growth[i] * 100)}% grown)</div>`;
+    if (p === P.BUSH) html += `<div>Berry bush ${world.growth[i] >= 1 ? '(ripe)' : `(${Math.round(world.growth[i] * 100)}%)`}</div>`;
+    if (world.farm[i]) {
+      const crop = CROPS[CROP_IDS[world.farm[i]]];
+      html += `<div>Field of ${esc(crop.name)}${p === P.CROP ? ` — ${Math.round(world.growth[i] * 100)}% grown` : ' (fallow)'}</div>`;
+      if (world.blessed.has(i)) html += '<div class="pos">Blessed soil</div>';
+    }
+    if (world.fire[i] > 0) html += '<div class="neg">On fire!</div>';
+    const st = world.items.get(i);
+    if (st) html += `<div>${st.qty} × ${esc(ITEMS[st.type].name)}</div>`;
+    const corpse = world.corpses.find((c) => c.tile === i);
+    if (corpse) html += `<div class="neg">The body of ${esc(corpse.name)}</div>`;
+    return html;
+  }
+
+  renderColony() {
+    const sim = this.sim;
+    const { world } = sim;
+    const cols = world.colonists().sort((a, b) => a.child - b.child || a.name.localeCompare(b.name));
+    let html = `<h2>${esc(sim.colonyName)}</h2><div class="sub">Day ${sim.day + 1} · ${SEASONS[sim.season]} of year ${sim.year}</div>`;
+    html += '<h4>Settlers</h4>';
+    for (const p of cols) {
+      const col = p.mood < 25 ? '#e05a4a' : p.mood < 45 ? '#e0b040' : '#6cc070';
+      const status = p.downed ? '<span class="neg">downed</span>' : p.mental ? '<span class="neg">breaking</span>' : esc(p.job?.label ?? 'idle');
+      html += `<div class="list-row" data-action="select-pawn" data-pawn="${p.id}"><span class="dot" style="background:${col}"></span><span class="nm">${esc(p.first)}${p.child ? ' <span class="muted small">(child)</span>' : ''}</span><span class="small muted">${status}</span></div>`;
+    }
+    const c = sim.colony;
+    html += `<h4>Stores (${world.storedTotal()}/${world.storageCapacity()})</h4><div class="grid2">`;
+    for (const k in world.inventory) if (world.inventory[k] > 0) html += `<div>${esc(ITEMS[k].name)}</div><div>${world.inventory[k]}</div>`;
+    html += `</div><div class="small muted">Food for ~${(c.foodDays ?? 0).toFixed(1)} days · ${c.farmTiles ?? 0} field tiles · ${c.beds ?? 0} beds</div>`;
+    html += '<h4>History</h4><canvas class="chart" id="chart-pop"></canvas><canvas class="chart" id="chart-mood"></canvas>';
+    html += `<div class="grid2 small"><div>Births</div><div>${sim.stats.births}</div><div>Deaths</div><div>${sim.stats.deaths}</div>
+      <div>Peak population</div><div>${sim.stats.peakPop}</div><div>Food harvested</div><div>${sim.stats.harvested}</div>
+      <div>Grace spent</div><div>${sim.director.grace}</div><div>Wrath spent</div><div>${sim.director.wrath}</div></div>`;
+    const active = sim.raids.filter((r) => !r.over);
+    if (active.length) html += `<h4>Threats</h4>${active.map((r) => `<div class="neg">${esc(r.gang)} (${r.retreating ? 'retreating' : 'attacking'})</div>`).join('')}`;
+    $('#tab-colony').innerHTML = html;
+    this.drawChart($('#chart-pop'), [{ key: 'pop', color: '#8fd49a', label: 'Population' }, { key: 'food', color: '#e0a040', label: 'Food', scale: 0.1 }]);
+    this.drawChart($('#chart-mood'), [{ key: 'mood', color: '#70a0e0', label: 'Mood' }, { key: 'faith', color: '#f3d98b', label: 'Faith' }]);
+  }
+
+  drawChart(canvas, series) {
+    if (!canvas) return;
+    const dpr = window.devicePixelRatio || 1;
+    const W = canvas.clientWidth * dpr, H = canvas.clientHeight * dpr;
+    canvas.width = W;
+    canvas.height = H;
+    const g = canvas.getContext('2d');
+    const hist = this.sim.stats.history.slice(-120);
+    if (hist.length < 2) return;
+    g.font = `${10 * dpr}px sans-serif`;
+    series.forEach((s, si) => {
+      const vals = hist.map((h) => h[s.key] * (s.scale ?? 1));
+      const max = Math.max(10, ...vals);
+      g.strokeStyle = s.color;
+      g.lineWidth = 1.5 * dpr;
+      g.beginPath();
+      vals.forEach((v, k) => {
+        const x = (k / (vals.length - 1)) * (W - 4 * dpr) + 2 * dpr;
+        const y = H - 4 * dpr - (v / max) * (H - 16 * dpr);
+        if (k === 0) g.moveTo(x, y);
+        else g.lineTo(x, y);
+      });
+      g.stroke();
+      g.fillStyle = s.color;
+      g.fillText(`${s.label} ${Math.round(hist[hist.length - 1][s.key])}`, 4 * dpr + si * 90 * dpr, 11 * dpr);
+    });
+  }
+
+  renderChronicle(force) {
+    const sim = this.sim;
+    const f = this.logFilter;
+    const match = (e) => f === 'all' || (f === 'divine' && e.kind === 'divine') || (f === 'life' && (e.kind === 'birth' || e.kind === 'death')) ||
+      (f === 'danger' && (e.kind === 'bad' || e.kind === 'death'));
+    const entries = sim.chronicle.filter(match);
+    const key = entries.length + ':' + f + ':' + (entries[entries.length - 1]?.tick ?? 0);
+    if (!force && key === this.lastLogKey) return;
+    this.lastLogKey = key;
+    let html = `<div class="filters">${[['all', 'All'], ['divine', 'Divine'], ['life', 'Births & deaths'], ['danger', 'Danger']]
+      .map(([k, l]) => `<button data-action="filter" data-f="${k}" class="${f === k ? 'active' : ''}">${l}</button>`).join('')}</div>`;
+    html += entries.slice(-250).reverse().map((e) => `<div class="log-entry ${e.kind}"><span class="when">${esc(e.date)}</span>${esc(e.text)}</div>`).join('');
+    $('#tab-chronicle').innerHTML = html;
+  }
+
+  toast(e) {
+    if (e.kind === 'info' && !/arrive|has come|new year|Director/.test(e.text)) return;
+    const box = $('#toasts');
+    const el = document.createElement('div');
+    el.className = 'toast ' + e.kind;
+    el.textContent = e.text;
+    box.appendChild(el);
+    while (box.children.length > 6) box.firstChild.remove();
+    setTimeout(() => {
+      el.style.opacity = '0';
+      setTimeout(() => el.remove(), 1000);
+    }, 6000);
+  }
+
+  // ------------------------------------------------------------ dialogs
+  showStart(first = true) {
+    const m = $('#modal');
+    m.hidden = false;
+    m.innerHTML = `<div class="dialog">
+      <h1>✦ Providence</h1>
+      <div class="tag">A colony that lives by its own will — and a Director who watches over it.</div>
+      <p>A handful of settlers arrive in an untamed land. They will farm, build, hunt, love, quarrel, grieve and pray without any orders from you.
+      You are the <b>Director</b>: unseen, unheard, all-powerful. Send rain or drought, miracles or plague, lovers or raiders.
+      Your <b>Favor</b> flows from their faith and their fear. Nurture them, test them, or bring them to ruin.</p>
+      <div class="row">
+        <div><label>World seed</label><input id="opt-seed" value="${(Math.random() * 1e6) | 0}"></div>
+        <div><label>Founding settlers</label><select id="opt-cols">${[3, 4, 5, 6, 7, 8].map((n) => `<option ${n === 5 ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+      </div>
+      <div class="row">
+        <div><label>Storyteller</label><select id="opt-story">${Object.entries(STORYTELLERS).map(([k, v]) => `<option value="${k}" ${k === 'fate' ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select></div>
+        <div><label>Divine power</label><select id="opt-power"><option value="limited">Earned (Favor)</option><option value="unlimited">Unlimited (sandbox)</option></select></div>
+      </div>
+      <button class="go" id="opt-go">Begin</button>
+      ${first ? '' : '<button style="margin-top:8px;width:100%" id="opt-cancel">Return to the current world</button>'}
+      <p class="small muted" style="margin-top:14px">Drag or WASD to pan · Wheel to zoom · <kbd>Space</kbd> pause · <kbd>1</kbd>–<kbd>4</kbd> speed · <kbd>Esc</kbd> cancel · <kbd>F</kbd> follow</p>
+    </div>`;
+    $('#opt-go').addEventListener('click', () => {
+      const seed = parseInt($('#opt-seed').value, 10) || [...$('#opt-seed').value].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+      m.hidden = true;
+      this.game.newGame({
+        seed,
+        colonists: +$('#opt-cols').value,
+        storyteller: $('#opt-story').value,
+        unlimited: $('#opt-power').value === 'unlimited',
+      });
+    });
+    $('#opt-cancel')?.addEventListener('click', () => {
+      m.hidden = true;
+    });
+  }
+
+  showMenu() {
+    this.game.setSpeed(0);
+    this.showStart(false);
+  }
+}
+

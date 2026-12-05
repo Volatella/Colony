@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Providence — a colony seen from above</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header id="topbar">
+    <div class="brand"><span class="logo">✦</span> Providence <span id="colony-name"></span></div>
+    <div id="clock" class="chip"></div>
+    <div id="weather" class="chip"></div>
+    <div id="conditions"></div>
+    <div class="spacer"></div>
+    <div id="speed">
+      <button data-speed="0" title="Pause (Space)">❚❚</button>
+      <button data-speed="1" title="Normal (1)">▶</button>
+      <button data-speed="2" title="Fast (2)">▶▶</button>
+      <button data-speed="3" title="Faster (3)">▶▶▶</button>
+      <button data-speed="4" title="Fastest (4)">⏩</button>
+    </div>
+    <div id="favor" title="Favor: your divine power. It flows from your settlers' faith and fear.">
+      <div class="favor-label">Favor</div>
+      <div class="bar"><div class="fill"></div></div>
+      <span class="val"></span>
+    </div>
+    <div id="director-title" class="chip"></div>
+    <button id="menu-btn" title="Menu">☰</button>
+  </header>
+  <main>
+    <aside id="powers"></aside>
+    <div id="viewport">
+      <canvas id="view"></canvas>
+      <div id="toasts"></div>
+      <div id="hint"></div>
+      <div id="banner" hidden></div>
+    </div>
+    <aside id="side">
+      <nav class="tabs">
+        <button data-tab="inspect" class="active">Inspect</button>
+        <button data-tab="colony">Colony</button>
+        <button data-tab="chronicle">Chronicle</button>
+      </nav>
+      <section id="tab-inspect" class="tab active"></section>
+      <section id="tab-colony" class="tab"></section>
+      <section id="tab-chronicle" class="tab"></section>
+    </aside>
+  </main>
+  <div id="modal" hidden></div>
+  <div id="tooltip" hidden></div>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

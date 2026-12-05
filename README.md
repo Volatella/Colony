@@ -1,5 +1,55 @@
-# Providence
+# ✦ Providence
 
-A colony simulation where you are not the colony's leader — you are the **Director**:
-an unseen power that shapes weather, fortune and catastrophe while the settlers live
-their own lives.
+A colony simulation in the spirit of RimWorld — except you are **not** the colony's leader.
+You are the **Director**: an unseen power over weather, fortune and catastrophe. The settlers
+live entirely by their own will. They farm, build, hunt, cook, fall in love, quarrel, grieve,
+bury their dead and pray. You cannot give them orders. You can only shape their world —
+nurture it into a thriving town, test it with hardship, or bring it to ruin.
+
+![Providence screenshot](docs/screenshot.png)
+
+## Playing
+
+The game is plain HTML + JavaScript (ES modules), no build step. Serve the folder and open it:
+
+```bash
+python3 -m http.server 8080
+```
+
+then visit <http://localhost:8080>. (Opening `index.html` straight from disk won't work, because
+browsers block ES modules on `file://`.)
+
+**Controls:** drag or WASD to pan · mouse wheel to zoom · <kbd>Space</kbd> pause ·
+<kbd>1</kbd>–<kbd>4</kbd> speed · click to inspect · <kbd>Esc</kbd> cancel a power ·
+<kbd>Shift</kbd>+click to cast a power repeatedly · <kbd>F</kbd> follow the selected settler.
+
+## What's simulated
+
+- **Settlers** with traits, eight skills, needs (food, rest, recreation, temperature comfort),
+  mood built from dozens of thoughts and memories, mental breaks (daze, binge, tantrums,
+  arson, berserk rage, desertion), wounds, bleeding, disease and immunity.
+- **Autonomous work**: a job system where each settler weighs firefighting, rescuing,
+  doctoring, harvesting, building, burying, cooking, hunting, sowing, felling, mining,
+  crafting, foraging and hauling against their own skills and needs.
+- **A colony mind** that decides what to build next — stockpiles, campfires, huts,
+  storehouses, kitchens, shrines, workshops, infirmaries, fields of grain and healroot.
+- **Social life**: conversations, friendships, insults and brawls, romance, weddings,
+  pregnancy, children who grow up, old age, mourning.
+- **Living world**: seasons, a day/night cycle, weather, snow cover, temperature, crops that
+  grow and freeze, wild trees and berry bushes, spreading fire, spoilage, deer, boar and
+  wolves, raiders and trade caravans.
+- **Faith and fear**: settlers react to your acts. Miracles build faith, wrath builds fear.
+  Both feed your **Favor**, the power you spend. Shrines, prayer and prophets strengthen you.
+- **30 Director powers** across Grace, Nature, Wrath and Fate — from Blessing, Manna and
+  Resurrection to Meteor, Plague, Earthquake and Raiders, to Kindle Love, Sow Discord and Madness.
+- **Storytellers** (None, Gentle Muse, Balanced Fate, Cruel Ruin) that send events on their
+  own, so the colony has a story even while you only watch. A sandbox mode gives unlimited Favor.
+
+## Development
+
+```bash
+npm test          # headless simulation tests (Node 20+)
+```
+
+The simulation (`src/sim/`) has no DOM dependencies and runs headless; the browser layer is
+in `src/ui/`. See [HANDOFF.md](HANDOFF.md) for the architecture and the content roadmap.

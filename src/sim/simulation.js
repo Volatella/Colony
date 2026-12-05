@@ -1,0 +1,898 @@
+// The Simulation ties everything together and advances the world one tick (one game minute) at a time.
+import {
+  TICKS_PER_HOUR, TICKS_PER_DAY, DAYS_PER_SEASON, DAYS_PER_YEAR, SEASONS, SPECIES, BUILDINGS, TRAITS, T, P,
+} from './defs.js';
+import { RNG } from './rng.js';
+import { World, generateWorld } from './world.js';
+import { findPath } from './path.js';
+import {
+  makeHuman, makeRaider, makeAnimal, addThought, traitVal, hasTrait, damage, kill, changeOpinion,
+} from './pawn.js';
+import { tickJob, hereOf, cheb, jobWander } from './jobs.js';
+import {
+  chooseColonistJob, chooseAnimalJob, chooseRaiderJob, chooseVisitorJob, startMentalBreak, nearestThreat, leaveMapJob,
+} from './ai.js';
+import { makeEnv, tickEnvironment, ignite, dailySpoilage, WEATHER, hasCondition, computeTemperature } from './environment.js';
+import { updateColonyNeeds, planProjects, chooseGraveyard } from './planner.js';
+import { hourlySocial, dailySocial } from './social.js';
+import { witness } from './powers.js';
+import { makeStoryteller, tickStoryteller } from './storyteller.js';
+import { RAIDER_GANGS, COLONY_NAMES } from './names.js';
+
+const DISEASES = {
+  flu: { name: 'Flu', rate: 0.012, imm: 0.022, drain: 0.15, contagion: 0.02 },
+  plague: { name: 'Plague', rate: 0.03, imm: 0.021, drain: 0.45, contagion: 0.06 },
+};
+
+const SKILL_TITLES = {
+  farming: 'farmer', construction: 'builder', mining: 'miner', cooking: 'cook', combat: 'hunter',
+  medicine: 'healer', social: 'storyteller', crafting: 'artisan',
+};
+
+export class Simulation {
+  constructor(opts = {}) {
+    this.options = { width: 120, height: 80, colonists: 5, popCap: 30, seed: (Math.random() * 1e9) | 0, ...opts };
+    this.seed = this.options.seed;
+    this.rng = new RNG(this.seed);
+    this.world = new World(this.options.width, this.options.height);
+    this.tick = 6 * TICKS_PER_HOUR; // dawn on the first day
+    this.env = makeEnv();
+    this.colony = {};
+    this.director = {
+      favor: 60, maxFavor: 100, unlimited: !!opts.unlimited, grace: 0, wrath: 0, used: {}, fertility: 1, fertilityUntil: 0,
+    };
+    this.storyteller = makeStoryteller();
+    if (opts.storyteller) this.storyteller.mode = opts.storyteller;
+    this.chronicle = [];
+    this.effects = [];
+    this.farmTiles = new Set();
+    this.pendingMeteors = [];
+    this.raids = [];
+    this.caravans = [];
+    this.stats = { births: 0, deaths: 0, harvested: 0, history: [], peakPop: 0 };
+    this.colonyName = this.rng.pick(COLONY_NAMES);
+    this.extinct = false;
+    this.avoidFn = (i) => (this.world.fire[i] > 0 ? 25 : 0);
+    this.listeners = [];
+    this.init();
+  }
+
+  // ------------------------------------------------------------ time
+  get day() { return Math.floor(this.tick / TICKS_PER_DAY); }
+  get hour() { return Math.floor((this.tick % TICKS_PER_DAY) / TICKS_PER_HOUR); }
+  get minute() { return this.tick % TICKS_PER_HOUR; }
+  get season() { return Math.floor(this.day / DAYS_PER_SEASON) % 4; }
+  get dayOfSeason() { return this.day % DAYS_PER_SEASON; }
+  get year() { return Math.floor(this.day / DAYS_PER_YEAR) + 1; }
+  dateString(tick = this.tick) {
+    const day = Math.floor(tick / TICKS_PER_DAY);
+    const season = SEASONS[Math.floor(day / DAYS_PER_SEASON) % 4];
+    const h = Math.floor((tick % TICKS_PER_DAY) / TICKS_PER_HOUR);
+    return `${season} ${(day % DAYS_PER_SEASON) + 1}, Year ${Math.floor(day / DAYS_PER_YEAR) + 1} · ${String(h).padStart(2, '0')}:00`;
+  }
+
+  // ------------------------------------------------------------ setup
+  init() {
+    const { world, rng } = this;
+    generateWorld(world, rng);
+    const c = world.center;
+    for (let k = 0; k < this.options.colonists; k++) {
+      const tile = this.findNear(c.x, c.y, 3);
+      const p = makeHuman(this, world.tx(tile), world.ty(tile));
+      if (rng.chance(0.4)) p.gear.weapon = true;
+      world.addPawn(p);
+    }
+    // a couple of the founders know each other already
+    const cols = world.colonists();
+    for (const a of cols) for (const b of cols) if (a !== b) changeOpinion(a, b, rng.int(-5, 20));
+    // wildlife
+    for (let k = 0; k < 3; k++) this.spawnAnimals('deer', rng.int(3, 6), null, null, false, true);
+    this.spawnAnimals('boar', rng.int(2, 3), null, null, false, true);
+    this.spawnAnimals('wolf', rng.int(2, 3), null, null, false, true);
+    this.env.temperature = computeTemperature(this);
+    updateColonyNeeds(this);
+    planProjects(this); // stockpile
+    planProjects(this); // campfire site
+    // starting supplies, already in the stockpile
+    Object.assign(world.inventory, { wood: 70, meal: 20, grain: 25, berries: 10, herbs: 6, stone: 10 });
+    this.log(`${cols.length} settlers arrive in an untamed land and name their camp ${this.colonyName}.`, 'info');
+    this.log('You are the Director. They cannot see you — but they will feel you.', 'divine');
+    this.recordStats();
+  }
+
+  findNear(x, y, r) {
+    const { world, rng } = this;
+    for (let k = 0; k < 60; k++) {
+      const tx = x + rng.int(-r, r), ty = y + rng.int(-r, r);
+      if (world.inBounds(tx, ty) && world.passable(world.idx(tx, ty))) return world.idx(tx, ty);
+      if (k > 20) r++;
+    }
+    return world.idx(x, y);
+  }
+
+  log(text, kind = 'info', ref = null) {
+    const entry = { tick: this.tick, date: this.dateString(), text, kind, ref };
+    this.chronicle.push(entry);
+    if (this.chronicle.length > 600) this.chronicle.shift();
+    for (const l of this.listeners) l(entry);
+  }
+  onLog(fn) {
+    this.listeners.push(fn);
+  }
+
+  // ------------------------------------------------------------ main loop
+  step() {
+    this.tick++;
+    tickEnvironment(this);
+    const pawns = this.world.pawns;
+    for (let k = 0; k < pawns.length; k++) this.updatePawn(pawns[k]);
+    if (this.tick % TICKS_PER_HOUR === 0) this.hourly();
+    if (this.tick % TICKS_PER_DAY === 0) this.daily();
+    if (this.pendingMeteors.length) {
+      const due = this.pendingMeteors.filter((m) => m.at <= this.tick);
+      this.pendingMeteors = this.pendingMeteors.filter((m) => m.at > this.tick);
+      for (const m of due) this.meteorImpact(m.tile);
+    }
+    tickStoryteller(this);
+    for (const e of this.effects) e.t++;
+    if (this.tick % 10 === 0) this.effects = this.effects.filter((e) => e.t < e.life);
+    // tidy creatures that are gone for good
+    if (this.tick % 30 === 0) {
+      this.world.pawns = this.world.pawns.filter((p) => !(p.left || (p.dead && p.kind === 'animal' && this.tick - p.deathTick > 5) || (p.dead && p.faction === 'raiders' && this.tick - p.deathTick > 5)));
+    }
+  }
+
+  updatePawn(p) {
+    if (p.dead || p.left) return;
+    const { world } = this;
+    if (p.carriedBy) {
+      const c = world.getPawn(p.carriedBy);
+      if (!c || c.dead || c.downed) p.carriedBy = null;
+      else {
+        p.x = c.x; p.y = c.y; p.px = c.px; p.py = c.py; p.moveT = c.moveT;
+        return;
+      }
+    }
+    this.tickNeeds(p);
+    if (p.attackCd > 0) p.attackCd--;
+    if (p.moveT < 1) {
+      p.moveT = Math.min(1, p.moveT + 1 / p.moveDur);
+      return;
+    }
+    if (p.downed || p.dead) return;
+    // interrupt ordinary work when danger is close
+    if (this.tick % 20 === p.id % 20 && p.kind === 'human' && p.faction === 'colony' && !p.mental && (!p.job || !p.job.combat)) {
+      const threat = nearestThreat(this, p, 7);
+      const exhausted = p.needs.rest < 0.06 && p.job && p.job.type !== 'sleep' && p.job.type !== 'eat' && !p.job.combat;
+      if (threat || exhausted || (p.needs.food < 0.08 && p.job?.type !== 'eat')) {
+        if (p.job) this.endJob(p, 'interrupted');
+      }
+    }
+    if (!p.job) {
+      if (p.waitUntil > this.tick) return;
+      p.job = this.chooseJob(p);
+      if (!p.job) {
+        p.waitUntil = this.tick + 15 + (p.id % 10);
+        return;
+      }
+      p.job.started = this.tick;
+    }
+    tickJob(this, p);
+    if (p.dead) return;
+    if (p.path && p.path.length && p.moveT >= 1) this.beginStep(p);
+  }
+
+  chooseJob(p) {
+    if (p.kind === 'animal') return chooseAnimalJob(this, p);
+    if (p.faction === 'raiders') return chooseRaiderJob(this, p);
+    if (p.faction === 'traders') return chooseVisitorJob(this, p);
+    if (p.faction === 'colony') return chooseColonistJob(this, p);
+    return jobWander(this, p);
+  }
+
+  beginStep(p) {
+    const { world } = this;
+    const next = p.path[0];
+    if (!world.passable(next) || (world.fire[next] > 0.4 && !p.job?.combat && p.job?.type !== 'firefight')) {
+      p.path = null;
+      return;
+    }
+    p.path.shift();
+    const nx = world.tx(next), ny = world.ty(next);
+    const diag = nx !== p.x && ny !== p.y ? 1.41 : 1;
+    let speed = SPECIES[p.species].speed;
+    if (p.kind === 'human') {
+      if (p.hp < 60) speed *= 0.7;
+      if (p.child) speed *= 0.85;
+      if (p.carry) speed *= 0.9;
+      if (p.mental?.type === 'berserk') speed *= 1.2;
+    }
+    if (p.carrying) speed *= 0.6;
+    if (p.job?.type === 'flee') speed *= 1.15;
+    p.px = p.x; p.py = p.y;
+    p.x = nx; p.y = ny;
+    p.moveT = 0;
+    p.moveDur = Math.max(1, Math.round((3 * world.moveCost(next) * diag) / speed));
+  }
+
+  endJob(p, reason) {
+    const job = p.job;
+    if (!job) return;
+    p.job = null;
+    if (reason === 'failed') p.waitUntil = this.tick + this.rng.int(20, 50);
+    if (job.onEnd) job.onEnd(this, p, reason);
+    this.world.releaseAll(p.id);
+    p.path = null;
+    p.asleep = false;
+    if (p.carry && reason !== 'done' && !p.carry.stolen) {
+      if (job.type === 'eat' && p.faction === 'colony') {
+        // a half-eaten meal goes back to the stores rather than the dirt
+        this.world.inventory[p.carry.type] += p.carry.qty;
+        p.carry = null;
+        return;
+      }
+      this.world.dropItem(hereOf(this.world, p), p.carry.type, p.carry.qty);
+      p.carry = null;
+    }
+    if (p.inBed && !p.downed) p.inBed = null;
+  }
+
+  tickNeeds(p) {
+    const n = p.needs;
+    const human = p.kind === 'human';
+    const hunger = human ? traitVal(p, 'hunger', 1) : SPECIES[p.species].predator ? 1.3 : 0.7;
+    n.food = Math.max(0, n.food - (1.1 * hunger * (p.asleep || p.downed ? 0.6 : 1)) / TICKS_PER_DAY);
+    if (!human) return;
+    if (!p.asleep) n.rest = Math.max(0, n.rest - 1 / (17 * TICKS_PER_HOUR));
+    n.joy = Math.max(0, n.joy - 1 / (1.6 * TICKS_PER_DAY));
+    if ((this.tick + p.id) % 10 === 0) {
+      const world = this.world;
+      const i = world.idx(p.x, p.y);
+      const temp = this.env.temperature;
+      const heat = world.warmthAt(p.x, p.y);
+      const shelter = world.shelterAt(i);
+      // clothing and shelter keep out the cold; only shade and water help with heat
+      const effCold = temp + 10 + heat + (shelter ? 16 : 0) + (p.asleep || p.inBed ? 4 : 0);
+      const effHeat = temp + heat * 0.5 - (shelter ? 7 : 0) - (world.terrain[i] <= T.WATER ? 8 : 0);
+      p.feltTemp = effCold < 5 ? effCold : effHeat > 36 ? effHeat : temp;
+      let delta;
+      if (effCold < 5) delta = -(5 - effCold) / 60;
+      else if (effHeat > 36) delta = -(effHeat - 36) / 50;
+      else delta = 0.4;
+      n.warmth = Math.max(0, Math.min(1, n.warmth + (delta * 10) / TICKS_PER_HOUR));
+    }
+  }
+
+  // ------------------------------------------------------------ hourly / daily
+  hourly() {
+    const { world, rng } = this;
+    updateColonyNeeds(this);
+    if (this.hour % 3 === 1) planProjects(this);
+    const cols = world.colonists();
+    for (const p of world.pawns) {
+      if (p.dead || p.left) continue;
+      this.hourlyHealth(p);
+    }
+    for (const p of cols) {
+      if (p.dead) continue;
+      this.computeMood(p);
+      this.checkMental(p);
+      p.fear = Math.max(0, p.fear - 0.25);
+      if (p.inspiredUntil && p.inspiredUntil < this.tick) p.inspiredUntil = 0;
+      if (p.prophet && !p.downed) {
+        for (const o of cols) if (o !== p && cheb(o.x, o.y, p.x, p.y) < 8) o.faith = Math.min(100, o.faith + 0.3 * traitVal(o, 'faith', 1));
+      }
+      // faith slowly fades without reminders
+      if (p.faith > 20 && !p.prophet) p.faith -= 0.05;
+      if (world.corpses.some((c) => !c.buried && c.faction === 'colony' && cheb(world.tx(c.tile), world.ty(c.tile), p.x, p.y) < 6)) addThought(this, p, 'sawCorpse');
+    }
+    hourlySocial(this);
+    // favor
+    const d = this.director;
+    d.maxFavor = 100 + 30 * world.buildingsOf('shrine').length;
+    let regen = 0.5;
+    for (const p of cols) regen += (p.faith / 100) * 0.28 + (p.fear / 100) * 0.2 + (p.prophet ? 0.15 : 0);
+    d.regen = regen;
+    d.favor = Math.min(d.maxFavor, d.favor + regen);
+    if (d.fertilityUntil && d.fertilityUntil < this.tick) {
+      d.fertility = 1;
+      d.fertilityUntil = 0;
+    }
+    this.updateRaids();
+    this.updateCaravans();
+    if (this.hour % 6 === 0) this.recordStats();
+    // extinction
+    const alive = cols.filter((p) => !p.dead).length;
+    if (!alive && !this.extinct && this.tick > TICKS_PER_HOUR * 8) {
+      this.extinct = true;
+      this.log(`The last light of ${this.colonyName} has gone out. The colony has fallen.`, 'death');
+    } else if (alive && this.extinct) {
+      this.extinct = false;
+      this.log(`Life returns to ${this.colonyName}.`, 'good');
+    }
+    this.stats.peakPop = Math.max(this.stats.peakPop, alive);
+    if (rng.chance(0.002) && WEATHER[this.env.weather].rain > 0 && this.hour > 8 && this.hour < 18) {
+      for (const p of cols) addThought(this, p, 'rainbow');
+    }
+  }
+
+  hourlyHealth(p) {
+    const { world } = this;
+    // bleeding
+    if (p.bleeding > 0) {
+      p.hp -= p.bleeding;
+      p.bleeding = Math.max(0, p.bleeding - 0.08 - (p.lastTended > this.tick - 480 ? 0.2 : 0));
+      if (p.hp <= 0) return kill(this, p, 'blood loss');
+    }
+    // disease
+    if (p.disease) {
+      const dz = DISEASES[p.disease.type];
+      const careBonus = (p.inBed ? 0.006 : 0) + (p.tendQuality ?? 0) * 0.012 + (world.inventory.herbs > 0 ? 0.002 : 0);
+      p.disease.sev += dz.rate * (hasTrait(p, 'frail') ? 1.3 : 1);
+      p.disease.immunity += dz.imm + careBonus;
+      p.hp -= dz.drain;
+      if (p.disease.sev >= 1) return kill(this, p, p.disease.name.toLowerCase());
+      if (p.disease.immunity >= 1) {
+        this.log(`${p.first} has recovered from ${p.disease.name.toLowerCase()}.`, 'good', p.id);
+        p.immune = { ...(p.immune || {}), [p.disease.type]: this.tick + 20 * TICKS_PER_DAY };
+        p.disease = null;
+      } else {
+        for (const o of world.colonists()) {
+          if (o !== p && !o.disease && cheb(o.x, o.y, p.x, p.y) <= 2 && this.rng.chance(dz.contagion)) this.infect(o, p.disease.type, true);
+        }
+      }
+    }
+    if (p.kind === 'human') {
+      if (p.needs.food <= 0) {
+        p.hp -= 1.2;
+        if (p.hp <= 0) return kill(this, p, 'starvation');
+      }
+      if (p.needs.warmth <= 0.05) {
+        const cold = (p.feltTemp ?? 10) < 20;
+        damage(this, p, 2, cold ? 'hypothermia' : 'heatstroke', 'burn');
+        if (p.dead) return;
+      }
+    }
+    // natural healing
+    if (p.bleeding < 0.2 && p.hp < p.maxHp && !p.disease && (p.kind !== 'human' || p.needs.food > 0)) {
+      let rate = p.downed ? 1 : 0.6;
+      if (p.inBed) rate = world.buildings.get(p.inBed) && BUILDINGS[world.buildings.get(p.inBed).type].medical ? 2.2 : 1.3;
+      else if (p.asleep) rate = 1.1;
+      if (p.lastTended > this.tick - 24 * TICKS_PER_HOUR) rate *= 1 + (p.tendQuality ?? 0.3);
+      p.hp = Math.min(p.maxHp, p.hp + rate);
+      if (p.hp > p.maxHp * 0.95) p.injuries = [];
+    }
+    if (p.downed && p.hp >= p.maxHp * 0.42 && p.bleeding < 0.3) {
+      p.downed = false;
+      if (p.inBed) {
+        p.inBed = null;
+        world.releaseAll(p.id);
+      }
+      if (p.faction === 'raiders') p.retreating = true;
+      if (p.kind === 'human' && p.faction === 'colony') this.log(`${p.first} is back on their feet.`, 'good', p.id);
+    }
+    // downed humans in the open slowly worsen if untreated
+    if (p.downed && !p.inBed && p.kind === 'human' && p.bleeding < 0.05 && p.hp < 20 && this.rng.chance(0.05)) p.bleeding += 0.3;
+  }
+
+  computeMood(p) {
+    const parts = [];
+    const add = (label, v) => {
+      if (Math.abs(v) >= 0.5) parts.push({ label, v: Math.round(v) });
+    };
+    let m = 50;
+    const tm = traitVal(p, 'mood', 0);
+    if (tm) add(tm > 0 ? 'Optimist' : 'Pessimist', tm);
+    p.thoughts = p.thoughts.filter((t) => t.expires > this.tick);
+    for (const t of p.thoughts) add(t.label, t.mood);
+    const n = p.needs;
+    if (n.food < 0.05) add('Starving', -22);
+    else if (n.food < 0.25) add('Hungry', -8);
+    if (n.rest < 0.12) add('Exhausted', -10);
+    else if (n.rest < 0.3) add('Tired', -4);
+    if (n.joy < 0.15) add('Restless and bored', -8);
+    else if (n.joy > 0.75) add('Content with life', 5);
+    if (n.warmth < 0.3) add((p.feltTemp ?? 10) < 20 ? 'Freezing' : 'Overheated', -12);
+    else if (n.warmth < 0.6) add('Uncomfortable temperature', -4);
+    if (p.hp < 80) add('In pain', -(80 - p.hp) / 4);
+    if (p.disease) add('Sick', -6);
+    if (p.faith > 90) add('Zealous faith', 9);
+    else if (p.faith > 65) add('Faithful', 5);
+    if (p.fear > 45) add('Dread of the Director', -(p.fear - 45) / 3);
+    const wm = WEATHER[this.env.weather].mood;
+    if (wm < 0) add('Gloomy weather', wm);
+    if (hasCondition(this, 'aurora')) add('Gazing at the aurora', 8);
+    if (hasCondition(this, 'eclipse')) add('The sun has vanished', -8);
+    if (p.partner) {
+      const o = this.world.getPawn(p.partner);
+      if (o && !o.dead) add(p.spouse ? 'Married' : 'In a relationship', p.spouse ? 6 : 4);
+    }
+    if (this.extinct) add('Alone', -10);
+    for (const part of parts) m += part.v;
+    p.moodParts = parts.sort((a, b) => a.v - b.v);
+    p.moodTarget = Math.max(0, Math.min(100, m));
+    const diff = p.moodTarget - p.mood;
+    p.mood += Math.sign(diff) * Math.min(Math.abs(diff), 7);
+  }
+
+  checkMental(p) {
+    if (p.mental) {
+      if (this.tick >= p.mental.until) {
+        p.mental = null;
+        if (p.job) this.endJob(p, 'mental-end');
+        addThought(this, p, 'catharsis');
+        p.lastBreak = this.tick;
+        this.log(`${p.first} has come back to their senses.`, 'info', p.id);
+      }
+      return;
+    }
+    if (p.child || p.downed || p.asleep) return;
+    if (p.lastBreak && this.tick - p.lastBreak < TICKS_PER_DAY) return;
+    if (p.mood >= 28) return;
+    const chance = 0.02 + (28 - p.mood) * 0.004;
+    if (!this.rng.chance(chance)) return;
+    const sev = p.mood >= 16 ? 1 : p.mood >= 7 ? 2 : 3;
+    startMentalBreak(this, p, sev);
+  }
+
+  daily() {
+    const { world, rng } = this;
+    dailySpoilage(this);
+    dailySocial(this);
+    if (this.dayOfSeason === 0) {
+      const s = SEASONS[this.season];
+      if (this.season === 0 && this.day > 0) {
+        this.log(`A new year dawns over ${this.colonyName}: Year ${this.year}.`, 'info');
+        for (const p of world.colonists()) if (!p.child) p.age++;
+      }
+      this.log(`${s} has come.`, 'info');
+    }
+    // wildlife migrates in and breeds
+    const deer = world.pawns.filter((p) => !p.dead && p.species === 'deer').length;
+    if (deer < 8 && rng.chance(0.35)) this.spawnAnimals('deer', rng.int(2, 5), null, null, false, true);
+    const wolves = world.pawns.filter((p) => !p.dead && p.species === 'wolf').length;
+    if (wolves < 2 && rng.chance(0.15)) this.spawnAnimals('wolf', 2, null, null, false, true);
+    // manhunting rages burn out
+    for (const a of world.pawns) {
+      if (a.manhunter && a.manhunterUntil && a.manhunterUntil < this.tick) a.manhunter = false;
+    }
+    // starving wild predators may turn on the colony
+    const starving = world.pawns.filter((w) => !w.dead && w.species === 'wolf' && !w.manhunter && w.needs.food < 0.1);
+    if (starving.length && this.season === 3 && rng.chance(0.15)) {
+      const w = rng.pick(starving);
+      w.manhunter = true;
+      w.manhunterUntil = this.tick + TICKS_PER_DAY;
+      this.log('A starving wolf has begun stalking the settlers.', 'bad', w.id);
+    }
+    // blessed tiles fade at the end of each season
+    if (this.dayOfSeason === DAYS_PER_SEASON - 1) world.blessed.clear();
+  }
+
+  recordStats() {
+    const cols = this.world.colonists();
+    const alive = cols.filter((p) => !p.dead);
+    this.stats.history.push({
+      tick: this.tick,
+      pop: alive.length,
+      food: Math.round(this.world.foodStock()),
+      mood: alive.length ? Math.round(alive.reduce((s, p) => s + p.mood, 0) / alive.length) : 0,
+      faith: alive.length ? Math.round(alive.reduce((s, p) => s + p.faith, 0) / alive.length) : 0,
+      favor: Math.round(this.director.favor),
+    });
+    if (this.stats.history.length > 500) this.stats.history.shift();
+  }
+
+  // ------------------------------------------------------------ colony events
+  onBuilt(b, silent = false) {
+    const def = BUILDINGS[b.type];
+    if (b.type === 'grave') return;
+    if (!silent) this.log(`The settlers completed a ${def.name.toLowerCase()}.`, 'good');
+    if (b.type === 'shrine') {
+      const first = this.world.buildingsOf('shrine').length === 1;
+      if (first) {
+        this.log('A shrine now stands in your honour. Prayers will strengthen you.', 'divine');
+        for (const p of this.world.colonists()) p.faith = Math.min(100, p.faith + 5);
+      }
+    }
+  }
+
+  destroyBuilding(b, reason) {
+    const { world } = this;
+    if (!world.buildings.has(b.id)) return;
+    const def = BUILDINGS[b.type];
+    if (b.type !== 'grave' && b.built) this.log(`A ${def.name.toLowerCase()} was ${reason}.`, 'bad');
+    // some materials survive
+    const tile = world.entrance(b);
+    for (const k in b.delivered) {
+      const q = Math.floor((b.delivered[k] ?? 0) * (b.built ? 0.25 : 1));
+      if (q > 0) world.dropItem(tile, k, q);
+    }
+    if (def.storage) {
+      // stored goods spill or are lost
+      const cap = world.storageCapacity() - def.storage;
+      if (cap < world.storedTotal()) {
+        let excess = world.storedTotal() - Math.max(0, cap);
+        for (const k in world.inventory) {
+          if (excess <= 0) break;
+          const q = Math.min(world.inventory[k], excess);
+          world.inventory[k] -= q;
+          excess -= q;
+          if (q > 2 && this.rng.chance(0.5)) world.dropItem(tile, k, Math.floor(q / 2));
+        }
+      }
+    }
+    for (const p of world.pawns) if (p.inBed === b.id) p.inBed = null;
+    world.removeBuilding(b);
+  }
+
+  farmTilesOf(crop) {
+    const id = crop === 'grain' ? 1 : 2;
+    let n = 0;
+    for (const i of this.farmTiles) if (this.world.farm[i] === id) n++;
+    return n;
+  }
+
+  ignite(tile, intensity) {
+    return ignite(this, tile, intensity);
+  }
+
+  findGraveSpot() {
+    const { world } = this;
+    if (!this.graveyard) this.graveyard = chooseGraveyard(this);
+    const g = this.graveyard;
+    for (let r = 0; r < 10; r++) {
+      for (let dy = 0; dy <= r; dy++) {
+        for (let dx = 0; dx <= r * 2; dx += 2) {
+          if (Math.max(dx / 2, dy) !== r) continue;
+          const x = g.x + dx, y = g.y + dy;
+          if (!world.inBounds(x, y)) continue;
+          const i = world.idx(x, y);
+          if (world.isReserved('grave:' + i, -1)) continue;
+          if (world.canPlace('grave', x, y) && world.passable(i)) return i;
+        }
+      }
+    }
+    return null;
+  }
+
+  infect(p, type, quiet = false) {
+    if (p.disease || p.dead) return false;
+    if (p.immune?.[type] > this.tick) return false;
+    const dz = DISEASES[type];
+    p.disease = { type, name: dz.name, sev: 0.05, immunity: 0 };
+    if (quiet) this.log(`${p.first} has caught the ${dz.name.toLowerCase()}.`, 'bad', p.id);
+    return true;
+  }
+
+  findEdgeTile() {
+    const { world, rng } = this;
+    const c = world.idx(world.center.x, world.center.y);
+    for (let k = 0; k < 40; k++) {
+      const side = rng.int(0, 3);
+      const x = side === 0 ? 0 : side === 1 ? world.w - 1 : rng.int(0, world.w - 1);
+      const y = side === 2 ? 0 : side === 3 ? world.h - 1 : rng.int(0, world.h - 1);
+      const i = world.idx(x, y);
+      if (!world.passable(i)) continue;
+      if (findPath(world, i, { goal: c, adjacent: true, maxNodes: 30000 })) return i;
+    }
+    return null;
+  }
+
+  spawnRaid(scale = 1) {
+    const { world, rng } = this;
+    const edge = this.findEdgeTile();
+    if (edge == null) return false;
+    const gang = rng.pick(RAIDER_GANGS);
+    const pop = this.colony.pop ?? 3;
+    const early = this.day < 15 ? 0.7 : 1;
+    const n = Math.max(1, Math.min(16, Math.round((1 + pop * 0.3) * scale * early + rng.int(0, 1))));
+    const raid = { id: world.newId(), gang, members: [], start: this.tick, size: n, retreating: false };
+    for (let k = 0; k < n; k++) {
+      const t = this.findNear(world.tx(edge), world.ty(edge), 2);
+      const r = makeRaider(this, world.tx(t), world.ty(t), gang);
+      r.raidId = raid.id;
+      world.addPawn(r);
+      raid.members.push(r.id);
+    }
+    this.raids.push(raid);
+    this.log(`Raiders! ${n} warriors of ${gang} are coming.`, 'bad');
+    this.effects.push({ type: 'alert', x: world.tx(edge), y: world.ty(edge), t: 0, life: 240 });
+    return true;
+  }
+
+  updateRaids() {
+    const { world } = this;
+    for (const raid of this.raids) {
+      const members = raid.members.map((id) => world.getPawn(id)).filter(Boolean);
+      const active = members.filter((m) => !m.dead && !m.downed && !m.left);
+      const colonistsUp = world.colonists(false).length;
+      if (!raid.retreating && (active.length <= raid.size * 0.5 || this.tick - raid.start > 1.3 * TICKS_PER_DAY || colonistsUp === 0)) {
+        raid.retreating = true;
+        for (const m of active) {
+          m.retreating = true;
+          if (m.job) this.endJob(m, 'retreat');
+        }
+        if (active.length) this.log(`${raid.gang[0].toUpperCase() + raid.gang.slice(1)} ${colonistsUp ? 'are retreating' : 'are sacking the colony'}.`, colonistsUp ? 'good' : 'bad');
+      }
+      if (!active.length && !raid.over) {
+        raid.over = true;
+        const killed = members.filter((m) => m.dead).length;
+        if (world.colonists().length) {
+          this.log(killed ? `The raid is over. ${killed} of ${raid.gang} lie dead.` : `${raid.gang[0].toUpperCase() + raid.gang.slice(1)} have been driven off.`, 'good');
+          for (const p of world.colonists()) addThought(this, p, 'victory');
+        }
+      }
+    }
+    this.raids = this.raids.filter((r) => !r.over || this.tick - r.start < TICKS_PER_DAY);
+  }
+
+  spawnWanderer() {
+    const { world } = this;
+    const edge = this.findEdgeTile();
+    if (edge == null) return null;
+    const p = makeHuman(this, world.tx(edge), world.ty(edge));
+    world.addPawn(p);
+    addThought(this, p, 'newHome');
+    const best = Object.entries(p.skills).sort((a, b) => b[1] - a[1])[0][0];
+    const trait = p.traits.length ? TRAITS[p.traits[0]].name.toLowerCase() + ' ' : '';
+    this.log(`${p.name}, a ${trait}${SKILL_TITLES[best]} of ${p.age}, has wandered in and asks to join ${this.colonyName}.`, 'good', p.id);
+    this.extinct = false;
+    return p;
+  }
+
+  spawnCaravan() {
+    const { world, rng } = this;
+    const edge = this.findEdgeTile();
+    if (edge == null) return false;
+    const caravan = { id: world.newId(), members: [], traded: false, arrived: this.tick };
+    const n = rng.int(2, 3);
+    for (let k = 0; k < n; k++) {
+      const t = this.findNear(world.tx(edge), world.ty(edge), 2);
+      const p = makeHuman(this, world.tx(t), world.ty(t), { faction: 'traders' });
+      p.leaveAt = this.tick + 14 * TICKS_PER_HOUR;
+      p.gear.weapon = true;
+      world.addPawn(p);
+      caravan.members.push(p.id);
+    }
+    caravan.goods = {
+      herbs: rng.int(4, 12), iron: rng.int(8, 25), meal: rng.int(10, 30), tools: rng.int(0, 3), weapons: rng.int(0, 2),
+      grain: rng.int(0, 30),
+    };
+    this.caravans.push(caravan);
+    this.log(`A trade caravan of ${n} merchants approaches.`, 'good');
+    return true;
+  }
+
+  updateCaravans() {
+    const { world } = this;
+    for (const cv of this.caravans) {
+      if (cv.traded) continue;
+      const members = cv.members.map((id) => world.getPawn(id)).filter((m) => m && !m.dead && !m.left);
+      if (!members.length) {
+        cv.traded = true;
+        continue;
+      }
+      if (!members.some((m) => cheb(m.x, m.y, world.center.x, world.center.y) < 9)) continue;
+      cv.traded = true;
+      this.trade(cv);
+    }
+    this.caravans = this.caravans.filter((c) => !c.traded || this.tick - c.arrived < TICKS_PER_DAY);
+  }
+
+  trade(cv) {
+    const { world } = this;
+    const VALUE = { wood: 1, stone: 1, iron: 3, berries: 0.6, grain: 0.7, meat: 0.8, meal: 2, herbs: 4, tools: 18, weapons: 14 };
+    const c = this.colony;
+    // what the colony can spare
+    const reserve = { wood: c.woodTarget ?? 40, stone: c.stoneTarget ?? 15, meal: c.pop * 4, grain: c.pop * 4, berries: 0, meat: c.pop * 2, iron: 10, herbs: 6, tools: 0, weapons: 0 };
+    let budget = 0;
+    const spare = {};
+    for (const k in VALUE) {
+      const s = Math.max(0, (world.inventory[k] ?? 0) - (reserve[k] ?? 0));
+      spare[k] = s;
+      budget += s * VALUE[k];
+    }
+    const bought = [];
+    let spent = 0;
+    const wishes = ['herbs', 'tools', 'meal', 'iron', 'weapons', 'grain'];
+    if (c.foodDays < 6) wishes.unshift('meal', 'grain');
+    for (const k of wishes) {
+      while (cv.goods[k] > 0 && spent + VALUE[k] <= budget * 0.9) {
+        cv.goods[k]--;
+        spent += VALUE[k];
+        world.inventory[k]++;
+        bought.push(k);
+      }
+    }
+    // pay with spare goods
+    let owed = spent;
+    for (const k of Object.keys(spare).sort((a, b) => spare[b] * VALUE[b] - spare[a] * VALUE[a])) {
+      while (owed > 0 && spare[k] > 0) {
+        spare[k]--;
+        world.inventory[k]--;
+        owed -= VALUE[k];
+      }
+    }
+    if (!bought.length) {
+      this.log('The caravan found nothing worth trading and moves on.', 'info');
+      return;
+    }
+    const counts = {};
+    for (const k of bought) counts[k] = (counts[k] ?? 0) + 1;
+    const desc = Object.entries(counts).map(([k, n]) => `${n} ${k}`).join(', ');
+    this.log(`The settlers traded their surplus for ${desc}.`, 'good');
+    for (const p of world.colonists()) addThought(this, p, 'traded');
+  }
+
+  spawnAnimals(species, n, x, y, manhunter = false, quiet = false) {
+    const { world } = this;
+    let ax = x, ay = y;
+    if (ax == null) {
+      const edge = quiet ? this.randomWildTile() : this.findEdgeTile();
+      if (edge == null) return 0;
+      ax = world.tx(edge);
+      ay = world.ty(edge);
+    }
+    let count = 0;
+    for (let k = 0; k < n; k++) {
+      const t = this.findNear(ax, ay, 2);
+      const a = makeAnimal(this, species, world.tx(t), world.ty(t));
+      a.home = { x: ax, y: ay };
+      if (manhunter) {
+        a.manhunter = true;
+        a.manhunterUntil = this.tick + this.rng.int(14, 22) * TICKS_PER_HOUR;
+        a.needs.food = 0.2;
+      }
+      world.addPawn(a);
+      count++;
+    }
+    return count;
+  }
+
+  randomWildTile() {
+    const { world, rng } = this;
+    for (let k = 0; k < 100; k++) {
+      const x = rng.int(2, world.w - 3), y = rng.int(2, world.h - 3);
+      if (cheb(x, y, world.center.x, world.center.y) < 18) continue;
+      const i = world.idx(x, y);
+      if (world.passable(i) && world.terrain[i] !== T.WATER) return i;
+    }
+    return null;
+  }
+
+  lightning(x, y, divine) {
+    const { world } = this;
+    this.effects.push({ type: 'bolt', x, y, t: 0, life: 22 });
+    this.env.flash = 6;
+    const i = world.idx(x, y);
+    let hitName = null;
+    for (const p of world.pawnsNear(x, y, 1.5)) {
+      const direct = p.x === x && p.y === y;
+      damage(this, p, direct ? 55 + this.rng.int(0, 30) : 12, 'a lightning strike', 'burn');
+      if (direct && p.kind === 'human') {
+        hitName = p.first;
+        addThought(this, p, 'struck');
+      }
+    }
+    const bid = world.buildingAt[i];
+    if (bid >= 0) {
+      const b = world.buildings.get(bid);
+      b.hp -= 30;
+      if (b.hp <= 0) this.destroyBuilding(b, 'shattered by lightning');
+    }
+    ignite(this, i, 0.9);
+    if (divine) {
+      witness(this, x, y, 14, 'wrath', 0.6);
+      this.log(hitName ? `Lightning strikes ${hitName} from a clear sky!` : 'Lightning strikes at the Director\'s command.', 'divine');
+    } else if (hitName) this.log(`${hitName} was struck by lightning!`, 'bad');
+  }
+
+  meteorImpact(tile) {
+    const { world, rng } = this;
+    const x0 = world.tx(tile), y0 = world.ty(tile);
+    this.effects.push({ type: 'impact', x: x0, y: y0, t: 0, life: 60 });
+    this.env.flash = 10;
+    this.env.shake = 60;
+    for (const p of world.pawnsNear(x0, y0, 3.5)) {
+      const d = Math.hypot(p.x - x0, p.y - y0);
+      damage(this, p, 90 * (1 - d / 4), 'a falling star', 'burn');
+    }
+    for (const b of [...world.buildings.values()]) {
+      const d = Math.hypot(b.x + b.w / 2 - x0, b.y + b.h / 2 - y0);
+      if (d < 3.5) {
+        b.hp -= 80 * (1 - d / 4);
+        if (b.hp <= 0) this.destroyBuilding(b, 'obliterated by a meteor');
+      }
+    }
+    for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+      const x = x0 + dx, y = y0 + dy;
+      if (!world.inBounds(x, y)) continue;
+      const i = world.idx(x, y);
+      const d2 = dx * dx + dy * dy;
+      if (d2 <= 2) {
+        if (world.terrain[i] > T.WATER) world.setTerrain(i, T.DIRT);
+        world.setPlant(i, P.NONE);
+      } else if (d2 <= 10 && rng.chance(0.5)) ignite(this, i, 1);
+    }
+    world.dropItem(tile, 'iron', rng.int(18, 32));
+    world.dropItem(tile, 'stone', rng.int(8, 16));
+    witness(this, x0, y0, 30, 'wrath', 1.4);
+    this.log('A meteor slams into the earth! Iron glints in the smoking crater.', 'divine');
+  }
+
+  earthquake() {
+    const { world, rng } = this;
+    this.env.shake = 150;
+    for (const b of [...world.buildings.values()]) {
+      if (b.type === 'grave') continue;
+      b.hp -= rng.int(15, 65);
+      if (b.hp <= 0) this.destroyBuilding(b, 'brought down by the quake');
+    }
+    for (const p of world.pawns) {
+      if (p.dead || p.kind !== 'human') continue;
+      if (rng.chance(0.35)) damage(this, p, rng.int(4, 22), 'the earthquake', 'blunt');
+    }
+    let exposed = 0;
+    for (let k = 0; k < 3000 && exposed < 18; k++) {
+      const i = rng.int(0, world.w * world.h - 1);
+      if (world.terrain[i] === T.ROCK && rng.chance(0.3)) {
+        world.setTerrain(i, T.ORE);
+        exposed++;
+      }
+    }
+    witness(this, 0, 0, Infinity, 'wrath', 1.3);
+    this.log('The ground heaves and splits. New iron veins glint in the broken rock.', 'divine');
+  }
+
+  resurrectAt(tile) {
+    const { world } = this;
+    const x = world.tx(tile), y = world.ty(tile);
+    let pawnId = null, source = null;
+    for (const c of world.corpses) {
+      if (c.faction === 'colony' && !c.carriedBy && cheb(world.tx(c.tile), world.ty(c.tile), x, y) <= 1) {
+        pawnId = c.id;
+        source = c;
+        break;
+      }
+    }
+    if (pawnId == null) {
+      const bid = world.buildingAt[tile];
+      const g = bid >= 0 ? world.buildings.get(bid) : null;
+      if (g && g.type === 'grave' && g.faction === 'colony') {
+        const dead = world.pawns.find((p) => p.dead && p.name === g.epitaph);
+        if (dead) {
+          pawnId = dead.id;
+          source = g;
+        }
+      }
+    }
+    const p = pawnId != null ? world.getPawn(pawnId) : null;
+    if (!p || !p.dead) return 'Choose the body or grave of a fallen settler.';
+    if (source.type === 'grave') world.removeBuilding(source);
+    else world.corpses = world.corpses.filter((c) => c !== source);
+    Object.assign(p, {
+      dead: false, hp: 70, downed: false, bleeding: 0, injuries: [], disease: null, job: null, path: null, x, y, px: x, py: y,
+      moveT: 1, carry: null, mental: null, inBed: null, carriedBy: null,
+    });
+    p.needs.food = Math.max(p.needs.food, 0.6);
+    p.needs.warmth = 1;
+    p.needs.rest = 0.8;
+    p.faith = Math.min(100, p.faith + 50);
+    addThought(this, p, 'blessed');
+    const deathThoughts = new Set(['friendDied', 'colonistDied', 'partnerDied', 'childDied', 'parentDied']);
+    for (const o of world.colonists()) if (o !== p) o.thoughts = o.thoughts.filter((t) => !deathThoughts.has(t.key));
+    this.effects.push({ type: 'glow', x, y, t: 0, life: 150, color: '#fff6d0' });
+    witness(this, x, y, Infinity, 'miracle', 2);
+    this.stats.deaths = Math.max(0, this.stats.deaths - 1);
+    this.extinct = false;
+    this.log(`${p.name} rises from death, gasping, alive.`, 'divine', p.id);
+    return null;
+  }
+
+  // ------------------------------------------------------------ queries for the UI
+  describeTile(i) {
+    const { world } = this;
+    return { tile: i, x: world.tx(i), y: world.ty(i) };
+  }
+}
+

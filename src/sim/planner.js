@@ -1,0 +1,193 @@
+// The colony's own mind: what it needs and what it decides to build. The Director never controls this directly.
+import { BUILDINGS, P, TERRAIN, RAW_FOOD } from './defs.js';
+import { cheb } from './jobs.js';
+import { bedsFor } from './pawn.js';
+
+export function updateColonyNeeds(sim) {
+  const { world } = sim;
+  const c = sim.colony;
+  const cols = world.colonists();
+  const adults = cols.filter((p) => !p.child);
+  c.pop = cols.length;
+  c.adults = adults.length;
+  let sites = 0, woodNeed = 0, stoneNeed = 0;
+  for (const b of world.buildings.values()) {
+    if (b.built) continue;
+    sites++;
+    const d = BUILDINGS[b.type];
+    woodNeed += Math.max(0, (d.cost.wood ?? 0) - (b.delivered.wood ?? 0));
+    stoneNeed += Math.max(0, (d.cost.stone ?? 0) - (b.delivered.stone ?? 0));
+  }
+  c.sites = sites;
+  c.corpses = world.corpses.filter((k) => !k.buried).length;
+  c.needsFeeding = cols.filter((p) => (p.downed || (p.inBed && p.disease)) && p.needs.food < 0.4).length;
+  c.downed = cols.filter((p) => p.downed && !p.inBed && !p.carriedBy).length;
+  c.needsTending = cols.filter((p) => (p.bleeding > 0.05 || p.disease || p.injuries.some((i) => !i.tended) || p.downed) && (p.lastTended ?? -1e9) < sim.tick - 480).length;
+  let ripe = 0, unsown = 0, farmTiles = 0;
+  for (const i of sim.farmTiles) {
+    farmTiles++;
+    if (world.plant[i] === P.CROP && world.growth[i] >= 1) ripe++;
+    else if (world.plant[i] === P.NONE) unsown++;
+  }
+  c.ripe = ripe;
+  c.unsown = unsown;
+  c.farmTiles = farmTiles;
+  c.fireNear = sim.env.fires.some((i) => cheb(world.tx(i), world.ty(i), world.center.x, world.center.y) < 22);
+  const food = world.foodStock();
+  c.food = food;
+  c.foodDays = c.pop ? food / (c.pop * 1.1) : 99;
+  const winterSoon = sim.season === 2 || (sim.season === 1 && sim.dayOfSeason > 6);
+  const full = world.storageFree() < 10;
+  c.wantFood = !full && c.foodDays < (winterSoon ? 16 : 9);
+  c.wantHunt = !full && c.foodDays < (winterSoon ? 10 : 5);
+  const raw = RAW_FOOD.reduce((s, f) => s + world.inventory[f], 0);
+  c.wantMeals = world.inventory.meal < Math.max(4, c.pop * 3) && raw >= 2;
+  c.woodTarget = woodNeed + 30 + c.pop * 6 + (winterSoon ? 30 : 0);
+  c.stoneTarget = stoneNeed + 15;
+  c.wantWood = !full && world.inventory.wood < c.woodTarget;
+  c.wantStone = !full && world.inventory.stone < c.stoneTarget && (stoneNeed > 0 || world.inventory.stone < 15);
+  const hasShop = world.buildingsOf('workshop').length > 0;
+  c.wantIron = !full && hasShop && world.inventory.iron < 12;
+  const toolsOwned = world.inventory.tools + adults.filter((p) => p.gear.tool).length;
+  const weaponsOwned = world.inventory.weapons + adults.filter((p) => p.gear.weapon).length;
+  c.craftWant = null;
+  if (hasShop) {
+    if (toolsOwned < adults.length && world.inventory.iron >= 3 && world.inventory.wood >= 6) c.craftWant = 'tools';
+    else if (weaponsOwned < Math.ceil(adults.length * 0.6) && world.inventory.stone >= 3 && world.inventory.wood >= 5) c.craftWant = 'weapons';
+  }
+  c.beds = bedsFor(world);
+}
+
+/** Choose and place a new project. Called every few game hours. */
+export function planProjects(sim) {
+  const { world } = sim;
+  const c = sim.colony;
+  if (!c.pop) return;
+  const unbuilt = [...world.buildings.values()].filter((b) => !b.built && b.type !== 'grave').length;
+  const has = (t, all = true) => world.countBuildings((b) => b.type === t && (all || b.built));
+
+  if (!has('stockpile')) return place(sim, 'stockpile', 0);
+  if (!has('campfire')) return place(sim, 'campfire', 1);
+
+  // farms are zones, not construction, so they don't count toward the site limit
+  const wantFarm = Math.min(200, c.pop * 12);
+  if (c.farmTiles < wantFarm && sim.season !== 3) designateFarm(sim, 'grain');
+  else if (c.pop >= 4 && !sim.farmTilesOf('herbs') && sim.season !== 3) designateFarm(sim, 'herbs', 3, 3);
+
+  if (unbuilt >= 2) return;
+  const beds = c.beds;
+  if (beds < c.pop && world.countBuildings((b) => b.type === 'hut' && !b.built) === 0) return place(sim, 'hut', 2);
+  if (world.storedTotal() > world.storageCapacity() * 0.75 && !world.countBuildings((b) => b.type === 'storehouse' && !b.built)) {
+    return place(sim, 'storehouse', 3);
+  }
+  if (c.pop >= 3 && !has('shrine') && avgFaith(sim) > 20) return place(sim, 'shrine', 4);
+  if (c.pop >= 4 && !has('kitchen')) return place(sim, 'kitchen', 4);
+  if (c.pop >= 4 && !has('storehouse')) return place(sim, 'storehouse', 5);
+  if (c.pop >= 5 && !has('workshop')) return place(sim, 'workshop', 5);
+  if (c.pop >= 6 && !has('infirmary')) return place(sim, 'infirmary', 5);
+  if (c.pop >= 10 && has('shrine') < 2 && avgFaith(sim) > 50) return place(sim, 'shrine', 6);
+  if (c.pop >= 9 && has('campfire') < 2) return place(sim, 'campfire', 6);
+  // a spare hut lets the colony grow
+  if (beds < c.pop + 2 && c.pop >= 4 && world.inventory.wood > 60) return place(sim, 'hut', 7);
+}
+
+function avgFaith(sim) {
+  const cols = sim.world.colonists();
+  return cols.length ? cols.reduce((s, p) => s + p.faith, 0) / cols.length : 0;
+}
+
+export function findSpot(sim, type, maxR = 26) {
+  const { world } = sim;
+  const { x: cx, y: cy } = world.center;
+  const d = BUILDINGS[type];
+  const margin = type === 'campfire' || type === 'grave' ? 0 : 1;
+  for (let r = type === 'stockpile' || type === 'campfire' ? 0 : 2; r < maxR; r++) {
+    const cands = [];
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        const x = cx + dx - (d.w >> 1), y = cy + dy - (d.h >> 1);
+        if (world.canPlace(type, x, y, margin)) cands.push({ x, y });
+      }
+    }
+    if (cands.length) return sim.rng.pick(cands);
+  }
+  return null;
+}
+
+function place(sim, type, priority) {
+  const spot = findSpot(sim, type);
+  if (!spot) return null;
+  const b = sim.world.placeBuilding(type, spot.x, spot.y, false);
+  b.priority = priority;
+  if (BUILDINGS[type].work <= 30 && !Object.keys(BUILDINGS[type].cost).length) {
+    // trivial: zones like the stockpile are marked out instantly
+    b.built = true;
+    b.progress = BUILDINGS[type].work;
+    b.hp = 100;
+    sim.onBuilt(b, true);
+  } else {
+    sim.log(`The settlers have begun a ${BUILDINGS[type].name.toLowerCase()}.`, 'info');
+  }
+  return b;
+}
+
+function designateFarm(sim, crop, fw = 5, fh = 4) {
+  const { world } = sim;
+  const { x: cx, y: cy } = world.center;
+  const cropId = crop === 'grain' ? 1 : 2;
+  let best = null, bestScore = -Infinity;
+  for (let k = 0; k < 160; k++) {
+    const r = 4 + Math.floor(k / 8);
+    const x = cx + sim.rng.int(-r, r) - (fw >> 1), y = cy + sim.rng.int(-r, r) - (fh >> 1);
+    let ok = true, score = 0;
+    for (let yy = y - 1; yy < y + fh + 1 && ok; yy++) {
+      for (let xx = x - 1; xx < x + fw + 1 && ok; xx++) {
+        if (!world.inBounds(xx, yy)) { ok = false; break; }
+        const i = world.idx(xx, yy);
+        const inside = xx >= x && yy >= y && xx < x + fw && yy < y + fh;
+        if (inside) {
+          const t = world.terrain[i];
+          if (!TERRAIN[t].buildable || world.buildingAt[i] >= 0 || world.farm[i]) ok = false;
+          score += TERRAIN[t].fert;
+          if (world.plant[i] === P.TREE) score -= 0.5;
+        } else if (world.buildingAt[i] >= 0) ok = false;
+      }
+    }
+    if (!ok) continue;
+    score -= Math.hypot(x - cx, y - cy) * 0.25;
+    if (score > bestScore) {
+      bestScore = score;
+      best = { x, y };
+    }
+  }
+  if (!best) return;
+  for (let yy = best.y; yy < best.y + fh; yy++) {
+    for (let xx = best.x; xx < best.x + fw; xx++) {
+      const i = world.idx(xx, yy);
+      world.farm[i] = cropId;
+      sim.farmTiles.add(i);
+      if (world.plant[i] === P.TREE) world.marks.add(i);
+      else if (world.plant[i] === P.BUSH) world.setPlant(i, P.NONE);
+      world.dirty.add(i);
+    }
+  }
+}
+
+export function chooseGraveyard(sim) {
+  const { world } = sim;
+  const { x: cx, y: cy } = world.center;
+  for (let k = 0; k < 200; k++) {
+    const ang = sim.rng.range(0, Math.PI * 2);
+    const dist = sim.rng.range(11, 16);
+    const x = Math.round(cx + Math.cos(ang) * dist), y = Math.round(cy + Math.sin(ang) * dist);
+    let ok = true;
+    for (let dy = 0; dy < 4 && ok; dy++) for (let dx = 0; dx < 6 && ok; dx++) {
+      if (!world.inBounds(x + dx, y + dy)) ok = false;
+      else if (!world.buildable(world.idx(x + dx, y + dy))) ok = false;
+    }
+    if (ok) return { x, y };
+  }
+  return { x: cx + 12, y: cy + 8 };
+}
+

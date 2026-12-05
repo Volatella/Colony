@@ -1,0 +1,924 @@
+// Canvas renderer: terrain, plants, buildings, creatures, weather, light and divine effects.
+import { TERRAIN, P, T, BUILDINGS, ITEMS, SPECIES, TICKS_PER_DAY, TICKS_PER_HOUR, CROPS } from '../sim/defs.js';
+import { WEATHER } from '../sim/environment.js';
+import { CROP_IDS } from '../sim/world.js';
+import { makeNoise } from '../sim/rng.js';
+
+export const TILE = 16;
+
+const SKIN = ['#f1c9a5', '#e0ac85', '#c68863', '#9c6644', '#7a4e33', '#f5d6bf'];
+const SHIRT = ['#4f7cac', '#a8554a', '#5c8a4f', '#b08a3e', '#7a5c9e', '#3f8f8a', '#c06a8c', '#8a8f9a', '#6e5a3c', '#d08a50'];
+const HAIR = ['#2b1d14', '#4a3020', '#7a5230', '#c09050', '#d8c080', '#8a8a8a', '#a03020', '#1a1a1a'];
+
+function hash(n) {
+  n = ((n >>> 16) ^ n) * 0x45d9f3b;
+  n = ((n >>> 16) ^ n) * 0x45d9f3b;
+  return ((n >>> 16) ^ n) >>> 0;
+}
+
+export class Renderer {
+  constructor(canvas, sim) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.cam = { x: 0, y: 0, zoom: 2 };
+    this.shake = 0;
+    this.light = document.createElement('canvas');
+    this.lctx = this.light.getContext('2d');
+    this.time = 0;
+    this.hover = null;
+    this.selected = null;
+    this.targeting = null;
+    this.setSim(sim);
+    this.sprites = this.makeSprites();
+  }
+
+  setSim(sim) {
+    this.sim = sim;
+    const { world } = sim;
+    this.terrainCanvas = document.createElement('canvas');
+    this.terrainCanvas.width = world.w * TILE;
+    this.terrainCanvas.height = world.h * TILE;
+    this.tctx = this.terrainCanvas.getContext('2d');
+    this.detail = makeNoise(sim.seed + 7);
+    world.allDirty = true;
+    this.cam.x = world.center.x * TILE;
+    this.cam.y = world.center.y * TILE;
+  }
+
+  resize() {
+    const dpr = window.devicePixelRatio || 1;
+    const r = this.canvas.getBoundingClientRect();
+    this.canvas.width = Math.max(1, Math.floor(r.width * dpr));
+    this.canvas.height = Math.max(1, Math.floor(r.height * dpr));
+    this.dpr = dpr;
+    this.light.width = this.canvas.width;
+    this.light.height = this.canvas.height;
+  }
+
+  // ------------------------------------------------------------ coordinates
+  screenToWorld(sx, sy) {
+    const z = this.cam.zoom * this.dpr;
+    return {
+      x: (sx * this.dpr - this.canvas.width / 2) / z + this.cam.x,
+      y: (sy * this.dpr - this.canvas.height / 2) / z + this.cam.y,
+    };
+  }
+  screenToTile(sx, sy) {
+    const w = this.screenToWorld(sx, sy);
+    return { x: Math.floor(w.x / TILE), y: Math.floor(w.y / TILE) };
+  }
+  clampCam() {
+    const { world } = this.sim;
+    this.cam.x = Math.max(0, Math.min(world.w * TILE, this.cam.x));
+    this.cam.y = Math.max(0, Math.min(world.h * TILE, this.cam.y));
+    this.cam.zoom = Math.max(0.5, Math.min(5, this.cam.zoom));
+  }
+
+  // ------------------------------------------------------------ sprites
+  makeSprites() {
+    const mk = (w, h, fn) => {
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      fn(c.getContext('2d'));
+      return c;
+    };
+    const tree = (scale, hue) => mk(TILE * 2, TILE * 2, (g) => {
+      const cx = TILE, cy = TILE;
+      g.fillStyle = 'rgba(0,0,0,0.25)';
+      g.beginPath();
+      g.ellipse(cx + 2, cy + 6 * scale, 8 * scale, 4 * scale, 0, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#5a3d22';
+      g.fillRect(cx - 1.5, cy, 3, 7 * scale);
+      const blobs = [[0, -2, 7], [-4, 1, 5], [4, 1, 5], [0, -6, 5]];
+      for (const [dx, dy, r] of blobs) {
+        g.fillStyle = `hsl(${hue}, 45%, 24%)`;
+        g.beginPath();
+        g.arc(cx + dx * scale, cy + dy * scale, r * scale, 0, Math.PI * 2);
+        g.fill();
+      }
+      for (const [dx, dy, r] of blobs) {
+        g.fillStyle = `hsl(${hue}, 45%, 34%)`;
+        g.beginPath();
+        g.arc(cx + dx * scale - 1, cy + dy * scale - 1.5, r * scale * 0.6, 0, Math.PI * 2);
+        g.fill();
+      }
+    });
+    const bush = (ripe) => mk(TILE, TILE, (g) => {
+      g.fillStyle = '#2f5a2a';
+      for (const [dx, dy, r] of [[8, 9, 5], [5, 10, 4], [11, 10, 4]]) {
+        g.beginPath();
+        g.arc(dx, dy, r, 0, Math.PI * 2);
+        g.fill();
+      }
+      g.fillStyle = '#41763a';
+      g.beginPath();
+      g.arc(7, 8, 3, 0, Math.PI * 2);
+      g.fill();
+      if (ripe) {
+        g.fillStyle = '#d0304a';
+        for (const [dx, dy] of [[5, 9], [9, 7], [11, 11], [7, 12], [10, 9]]) g.fillRect(dx, dy, 2, 2);
+      }
+    });
+    return {
+      trees: [tree(0.55, 110), tree(0.8, 115), tree(1, 120)],
+      pines: [tree(0.55, 150), tree(0.8, 150), tree(1, 155)],
+      bush: bush(false),
+      bushRipe: bush(true),
+    };
+  }
+
+  // ------------------------------------------------------------ terrain cache
+  drawTerrainTile(i) {
+    const { world } = this.sim;
+    const g = this.tctx;
+    const x = world.tx(i), y = world.ty(i);
+    const t = world.terrain[i];
+    const base = TERRAIN[t].color;
+    const n = this.detail(x * 0.35, y * 0.35, 3) - 0.5;
+    const v = 1 + n * 0.22 + ((hash(i) % 100) / 100 - 0.5) * 0.06;
+    g.fillStyle = `rgb(${base[0] * v | 0},${base[1] * v | 0},${base[2] * v | 0})`;
+    g.fillRect(x * TILE, y * TILE, TILE, TILE);
+    const h = hash(i * 7 + 3);
+    if (t === T.GRASS || t === T.MARSH) {
+      g.fillStyle = `rgba(${t === T.MARSH ? '40,80,70' : '60,100,40'},0.5)`;
+      for (let k = 0; k < 3; k++) g.fillRect(x * TILE + ((h >> (k * 4)) % 14), y * TILE + ((h >> (k * 4 + 2)) % 14), 1, 2);
+    } else if (t === T.ROCK || t === T.ORE) {
+      g.fillStyle = 'rgba(255,255,255,0.08)';
+      g.fillRect(x * TILE, y * TILE, TILE, 2);
+      g.fillStyle = 'rgba(0,0,0,0.18)';
+      g.fillRect(x * TILE, y * TILE + TILE - 3, TILE, 3);
+      if (t === T.ORE) {
+        g.fillStyle = '#d49a6a';
+        for (let k = 0; k < 4; k++) g.fillRect(x * TILE + 2 + ((h >> (k * 3)) % 11), y * TILE + 3 + ((h >> (k * 3 + 1)) % 9), 2, 2);
+      }
+    } else if (t === T.WATER || t === T.DEEP) {
+      g.fillStyle = 'rgba(255,255,255,0.06)';
+      if (h % 3 === 0) g.fillRect(x * TILE + (h % 10), y * TILE + ((h >> 4) % 12), 4, 1);
+    } else if (t === T.SAND) {
+      g.fillStyle = 'rgba(120,100,60,0.25)';
+      g.fillRect(x * TILE + (h % 14), y * TILE + ((h >> 4) % 14), 1, 1);
+    } else if (t === T.SOIL) {
+      g.fillStyle = 'rgba(60,40,20,0.35)';
+      g.fillRect(x * TILE + (h % 13), y * TILE + ((h >> 4) % 13), 2, 1);
+    }
+    if (world.farm[i]) {
+      g.fillStyle = 'rgba(80,55,30,0.85)';
+      g.fillRect(x * TILE, y * TILE, TILE, TILE);
+      g.fillStyle = 'rgba(40,25,10,0.5)';
+      for (let k = 2; k < TILE; k += 4) g.fillRect(x * TILE, y * TILE + k, TILE, 1);
+    }
+  }
+
+  refreshTerrain() {
+    const { world } = this.sim;
+    if (world.allDirty) {
+      for (let i = 0; i < world.w * world.h; i++) this.drawTerrainTile(i);
+      world.allDirty = false;
+      world.dirty.clear();
+      return;
+    }
+    if (world.dirty.size) {
+      for (const i of world.dirty) this.drawTerrainTile(i);
+      world.dirty.clear();
+    }
+  }
+
+  // ------------------------------------------------------------ frame
+  render(dt) {
+    const { sim } = this;
+    const { world } = sim;
+    this.time += dt;
+    this.refreshTerrain();
+    const g = this.ctx;
+    const W = this.canvas.width, H = this.canvas.height;
+    const z = this.cam.zoom * this.dpr;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.fillStyle = '#0b0d12';
+    g.fillRect(0, 0, W, H);
+    if (sim.env.shake > 0) {
+      sim.env.shake--;
+      this.shake = Math.min(6, sim.env.shake / 10);
+    } else this.shake *= 0.9;
+    const sx = (Math.random() - 0.5) * this.shake * 2, sy = (Math.random() - 0.5) * this.shake * 2;
+    g.setTransform(z, 0, 0, z, W / 2 - this.cam.x * z + sx, H / 2 - this.cam.y * z + sy);
+    g.imageSmoothingEnabled = false;
+    g.drawImage(this.terrainCanvas, 0, 0);
+    // visible tile bounds
+    const tl = this.screenToWorld(0, 0), br = this.screenToWorld(W / this.dpr, H / this.dpr);
+    const x0 = Math.max(0, Math.floor(tl.x / TILE) - 1), y0 = Math.max(0, Math.floor(tl.y / TILE) - 1);
+    const x1 = Math.min(world.w - 1, Math.ceil(br.x / TILE) + 1), y1 = Math.min(world.h - 1, Math.ceil(br.y / TILE) + 1);
+    this.view = { x0, y0, x1, y1 };
+
+    this.drawSnow(g);
+    this.drawBlessed(g);
+    this.drawGround(g);
+    this.drawBuildings(g);
+    this.drawPlants(g);
+    this.drawCorpses(g);
+    this.drawPawns(g);
+    this.drawFire(g);
+    this.drawEffects(g);
+    this.drawTargeting(g);
+    // screen space overlays
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    this.drawWeather(g, W, H);
+    this.drawLight(g, W, H, z, sx, sy);
+    if (sim.env.flash > 0) {
+      g.fillStyle = `rgba(230,240,255,${0.08 * sim.env.flash})`;
+      g.fillRect(0, 0, W, H);
+    }
+  }
+
+  drawSnow(g) {
+    const { world } = this.sim;
+    if (world.snowLevel <= 0.02) return;
+    const { x0, y0, x1, y1 } = this.view;
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        const i = world.idx(x, y);
+        if (world.terrain[i] <= T.WATER) continue;
+        const n = this.detail(x * 0.4 + 50, y * 0.4, 2);
+        const a = Math.min(0.85, world.snowLevel * (0.55 + n * 0.6));
+        g.fillStyle = `rgba(236,242,250,${a})`;
+        g.fillRect(x * TILE, y * TILE, TILE, TILE);
+      }
+    }
+  }
+
+  drawBlessed(g) {
+    const { world } = this.sim;
+    if (!world.blessed.size) return;
+    g.fillStyle = `rgba(255,230,120,${0.1 + Math.sin(this.time * 2) * 0.04})`;
+    for (const i of world.blessed) g.fillRect(world.tx(i) * TILE, world.ty(i) * TILE, TILE, TILE);
+  }
+
+  drawGround(g) {
+    const { world } = this.sim;
+    const { x0, y0, x1, y1 } = this.view;
+    for (const [i, st] of world.items) {
+      const x = world.tx(i), y = world.ty(i);
+      if (x < x0 || x > x1 || y < y0 || y > y1) continue;
+      g.fillStyle = 'rgba(0,0,0,0.3)';
+      g.fillRect(x * TILE + 3, y * TILE + 5, 11, 9);
+      g.fillStyle = ITEMS[st.type].color;
+      const n = Math.min(4, 1 + Math.floor(st.qty / 8));
+      for (let k = 0; k < n; k++) g.fillRect(x * TILE + 3 + (k % 2) * 5, y * TILE + 4 + Math.floor(k / 2) * 4, 5, 4);
+    }
+  }
+
+  drawPlants(g) {
+    const { world } = this.sim;
+    const { x0, y0, x1, y1 } = this.view;
+    const S = this.sprites;
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        const i = world.idx(x, y);
+        const p = world.plant[i];
+        if (!p) continue;
+        if (p === P.TREE) {
+          const gr = world.growth[i];
+          const stage = gr < 0.35 ? 0 : gr < 0.7 ? 1 : 2;
+          const set = world.terrain[i] === T.MARSH || (hash(i) & 3) === 0 ? S.pines : S.trees;
+          g.drawImage(set[stage], x * TILE - TILE / 2, y * TILE - TILE / 2 - 4);
+          if (world.marks.has(i)) {
+            g.strokeStyle = 'rgba(255,220,120,0.8)';
+            g.lineWidth = 1;
+            g.strokeRect(x * TILE + 1, y * TILE + 1, TILE - 2, TILE - 2);
+          }
+        } else if (p === P.BUSH) {
+          g.drawImage(world.growth[i] >= 1 ? S.bushRipe : S.bush, x * TILE, y * TILE);
+        } else if (p === P.CROP) {
+          const crop = CROPS[CROP_IDS[world.farm[i]]] ?? CROPS.grain;
+          const gr = world.growth[i];
+          const c = crop.color;
+          const green = [90, 150, 60];
+          const mix = (a, b) => Math.round(a + (b - a) * Math.max(0, gr - 0.5) * 2);
+          g.fillStyle = gr >= 1 ? `rgb(${c[0]},${c[1]},${c[2]})` : `rgb(${mix(green[0], c[0])},${mix(green[1], c[1])},${mix(green[2], c[2])})`;
+          const h = 2 + gr * 9;
+          for (let k = 0; k < 4; k++) g.fillRect(x * TILE + 1 + k * 4, y * TILE + TILE - 2 - h, 2, h);
+          if (gr >= 1) {
+            g.fillStyle = 'rgba(255,255,200,0.5)';
+            for (let k = 0; k < 4; k++) g.fillRect(x * TILE + 1 + k * 4, y * TILE + TILE - 2 - h, 2, 2);
+          }
+        }
+      }
+    }
+  }
+
+  drawBuildings(g) {
+    const { world } = this.sim;
+    const t = this.time;
+    for (const b of world.buildings.values()) {
+      const d = BUILDINGS[b.type];
+      const X = b.x * TILE, Y = b.y * TILE, Wd = b.w * TILE, Ht = b.h * TILE;
+      if (b.x > this.view.x1 || b.y > this.view.y1 || b.x + b.w < this.view.x0 || b.y + b.h < this.view.y0) continue;
+      if (!b.built) {
+        g.fillStyle = 'rgba(120,160,220,0.18)';
+        g.fillRect(X, Y, Wd, Ht);
+        g.setLineDash([3, 2]);
+        g.strokeStyle = 'rgba(160,200,255,0.8)';
+        g.lineWidth = 1;
+        g.strokeRect(X + 0.5, Y + 0.5, Wd - 1, Ht - 1);
+        g.setLineDash([]);
+        // frame posts appear as work progresses
+        const pr = b.progress / d.work;
+        if (pr > 0) {
+          g.fillStyle = d.color;
+          g.globalAlpha = 0.4 + pr * 0.5;
+          g.fillRect(X + 2, Y + Ht - 3 - (Ht - 6) * pr, Wd - 4, (Ht - 6) * pr);
+          g.globalAlpha = 1;
+        }
+        g.fillStyle = '#222';
+        g.fillRect(X, Y - 4, Wd, 3);
+        g.fillStyle = '#7fd0ff';
+        g.fillRect(X, Y - 4, Wd * pr, 3);
+        continue;
+      }
+      const dmg = b.hp < 60;
+      switch (b.type) {
+        case 'stockpile': {
+          g.fillStyle = 'rgba(110,90,60,0.55)';
+          g.fillRect(X, Y, Wd, Ht);
+          g.strokeStyle = 'rgba(200,170,110,0.7)';
+          g.setLineDash([2, 2]);
+          g.strokeRect(X + 0.5, Y + 0.5, Wd - 1, Ht - 1);
+          g.setLineDash([]);
+          const inv = world.inventory;
+          const kinds = Object.keys(inv).filter((k) => inv[k] > 0).slice(0, 9);
+          kinds.forEach((k, n) => {
+            g.fillStyle = ITEMS[k].color;
+            const fill = Math.min(1, inv[k] / 60);
+            g.fillRect(X + 3 + (n % 3) * 15, Y + 3 + Math.floor(n / 3) * 15 + 10 * (1 - fill), 10, 2 + 8 * fill);
+          });
+          break;
+        }
+        case 'campfire': {
+          g.fillStyle = '#5c5550';
+          for (let k = 0; k < 6; k++) {
+            const a = (k / 6) * Math.PI * 2;
+            g.beginPath();
+            g.arc(X + 8 + Math.cos(a) * 5, Y + 8 + Math.sin(a) * 5, 2, 0, Math.PI * 2);
+            g.fill();
+          }
+          const f = Math.sin(t * 12 + b.id) * 1.5;
+          g.fillStyle = '#ff9a2a';
+          g.beginPath();
+          g.moveTo(X + 4, Y + 11);
+          g.quadraticCurveTo(X + 8, Y - 2 + f, X + 12, Y + 11);
+          g.fill();
+          g.fillStyle = '#ffe070';
+          g.beginPath();
+          g.moveTo(X + 6, Y + 11);
+          g.quadraticCurveTo(X + 8, Y + 3 - f, X + 10, Y + 11);
+          g.fill();
+          break;
+        }
+        case 'grave': {
+          g.fillStyle = 'rgba(70,55,40,0.6)';
+          g.fillRect(X + 3, Y + 6, 10, 9);
+          g.fillStyle = b.faction === 'colony' ? '#a8a49c' : '#6a6660';
+          g.fillRect(X + 5, Y + 1, 6, 8);
+          g.beginPath();
+          g.arc(X + 8, Y + 2, 3, Math.PI, 0);
+          g.fill();
+          break;
+        }
+        case 'shrine': {
+          g.fillStyle = '#6c6880';
+          g.fillRect(X + 1, Y + 4, Wd - 2, Ht - 5);
+          g.fillStyle = '#9894b0';
+          g.fillRect(X + 3, Y + 6, Wd - 6, Ht - 9);
+          const glow = 0.5 + Math.sin(t * 2 + b.id) * 0.3;
+          g.fillStyle = `rgba(210,200,255,${glow})`;
+          g.fillRect(X + Wd / 2 - 3, Y - 6, 6, 16);
+          g.fillStyle = '#e8e4ff';
+          g.fillRect(X + Wd / 2 - 1.5, Y - 4, 3, 12);
+          break;
+        }
+        default: {
+          // generic house: walls with a pitched roof seen from above
+          g.fillStyle = 'rgba(0,0,0,0.3)';
+          g.fillRect(X + 2, Y + 3, Wd, Ht);
+          g.fillStyle = d.color;
+          g.fillRect(X, Y, Wd, Ht);
+          const roof = d.roof ?? '#6b4122';
+          g.fillStyle = roof;
+          g.fillRect(X + 1, Y + 1, Wd - 2, Ht / 2 - 1);
+          g.fillStyle = shade(roof, -25);
+          g.fillRect(X + 1, Y + Ht / 2, Wd - 2, Ht / 2 - 4);
+          g.fillStyle = shade(roof, 25);
+          g.fillRect(X + 1, Y + Ht / 2 - 1, Wd - 2, 2);
+          // door
+          g.fillStyle = '#3a2614';
+          g.fillRect(X + Wd / 2 - 2, Y + Ht - 4, 4, 4);
+          if (b.type === 'infirmary') {
+            g.fillStyle = '#f0f0f0';
+            g.fillRect(X + Wd / 2 - 4, Y + 6, 8, 3);
+            g.fillRect(X + Wd / 2 - 1.5, Y + 3, 3, 9);
+          } else if (b.type === 'kitchen') {
+            g.fillStyle = '#5a5050';
+            g.fillRect(X + Wd - 7, Y + 2, 4, 6);
+            g.fillStyle = 'rgba(200,200,200,0.25)';
+            const s = (t * 8) % 10;
+            g.beginPath();
+            g.arc(X + Wd - 5, Y - s, 2 + s / 4, 0, Math.PI * 2);
+            g.fill();
+          } else if (b.type === 'workshop') {
+            g.fillStyle = '#c0c8d0';
+            g.fillRect(X + 4, Y + Ht - 8, 6, 3);
+          } else if (b.type === 'storehouse') {
+            g.strokeStyle = shade(roof, -40);
+            for (let k = 4; k < Wd; k += 6) {
+              g.beginPath();
+              g.moveTo(X + k, Y + 1);
+              g.lineTo(X + k, Y + Ht - 4);
+              g.stroke();
+            }
+          }
+        }
+      }
+      if (dmg) {
+        g.fillStyle = 'rgba(20,10,5,0.35)';
+        g.fillRect(X, Y, Wd, Ht);
+        g.fillStyle = '#300';
+        g.fillRect(X, Y - 4, Wd, 2);
+        g.fillStyle = '#e04030';
+        g.fillRect(X, Y - 4, (Wd * Math.max(0, b.hp)) / 100, 2);
+      }
+      if (this.selected?.building === b.id) {
+        g.strokeStyle = '#ffe680';
+        g.lineWidth = 1.5;
+        g.strokeRect(X - 1, Y - 1, Wd + 2, Ht + 2);
+      }
+    }
+  }
+
+  drawCorpses(g) {
+    const { world } = this.sim;
+    for (const c of world.corpses) {
+      if (c.carriedBy) continue;
+      const x = world.tx(c.tile) * TILE, y = world.ty(c.tile) * TILE;
+      g.fillStyle = c.faction === 'colony' ? '#8a8070' : '#6a4a40';
+      g.fillRect(x + 2, y + 6, 12, 5);
+      g.fillStyle = '#c0b0a0';
+      g.fillRect(x + 12, y + 6, 3, 4);
+    }
+  }
+
+  pawnPos(p) {
+    const k = Math.min(1, p.moveT);
+    return { x: (p.px + (p.x - p.px) * k) * TILE + TILE / 2, y: (p.py + (p.y - p.py) * k) * TILE + TILE / 2 };
+  }
+
+  drawPawns(g) {
+    const { world } = this.sim;
+    const { x0, y0, x1, y1 } = this.view;
+    const zoom = this.cam.zoom;
+    const labels = [];
+    for (const p of world.pawns) {
+      if (p.dead || p.left) continue;
+      if (p.x < x0 || p.x > x1 || p.y < y0 || p.y > y1) continue;
+      const { x, y } = this.pawnPos(p);
+      const sel = this.selected?.pawn === p.id;
+      if (sel) {
+        g.strokeStyle = '#ffe680';
+        g.lineWidth = 1.5;
+        g.beginPath();
+        g.ellipse(x, y + 5, 8, 4, 0, 0, Math.PI * 2);
+        g.stroke();
+      }
+      if (p.kind === 'animal') this.drawAnimal(g, p, x, y);
+      else this.drawHuman(g, p, x, y);
+      // health bar
+      if (p.hp < p.maxHp * 0.98 && !p.dead) {
+        g.fillStyle = '#300';
+        g.fillRect(x - 6, y - 12, 12, 2);
+        g.fillStyle = p.hp > p.maxHp * 0.5 ? '#6c4' : '#e43';
+        g.fillRect(x - 6, y - 12, (12 * p.hp) / p.maxHp, 2);
+      }
+      if (p.kind === 'human' && (zoom >= 1.6 || sel)) labels.push({ p, x, y });
+    }
+    // name labels drawn on top
+    g.textAlign = 'center';
+    g.font = '5px sans-serif';
+    for (const { p, x, y } of labels) {
+      const name = p.first;
+      const col = p.faction === 'raiders' ? '#ff8a80' : p.faction === 'traders' ? '#9fd8ff' : p.mental ? '#ffb060' : '#f4ecd8';
+      g.fillStyle = 'rgba(0,0,0,0.55)';
+      const w = g.measureText(name).width + 3;
+      g.fillRect(x - w / 2, y + 8, w, 6);
+      g.fillStyle = col;
+      g.fillText(name, x, y + 12.6);
+    }
+  }
+
+  drawHuman(g, p, x, y) {
+    const h = hash(p.id);
+    const skin = SKIN[h % SKIN.length];
+    let shirt = SHIRT[(h >> 3) % SHIRT.length];
+    if (p.faction === 'raiders') shirt = '#7a2020';
+    if (p.faction === 'traders') shirt = '#2f6a8a';
+    const hair = HAIR[(h >> 6) % HAIR.length];
+    const s = p.child ? 0.7 : 1;
+    g.fillStyle = 'rgba(0,0,0,0.3)';
+    g.beginPath();
+    g.ellipse(x, y + 5, 5 * s, 2.5 * s, 0, 0, Math.PI * 2);
+    g.fill();
+    if (p.downed || p.asleep) {
+      // lying down
+      g.fillStyle = shirt;
+      g.fillRect(x - 6 * s, y - 1, 9 * s, 5 * s);
+      g.fillStyle = skin;
+      g.beginPath();
+      g.arc(x + 5 * s, y + 1.5, 2.6 * s, 0, Math.PI * 2);
+      g.fill();
+      if (p.asleep && !p.downed) {
+        g.fillStyle = 'rgba(200,220,255,0.9)';
+        g.font = '5px sans-serif';
+        g.fillText('z', x + 6 + Math.sin(this.time * 2) * 1, y - 5 - (this.time * 3) % 4);
+      }
+      return;
+    }
+    const bob = p.moveT < 1 ? Math.sin(this.time * 18 + p.id) * 0.6 : 0;
+    g.fillStyle = shirt;
+    g.beginPath();
+    g.ellipse(x, y + 1 + bob, 4.2 * s, 4.6 * s, 0, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = skin;
+    g.beginPath();
+    g.arc(x, y - 4 * s + bob, 3 * s, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = hair;
+    g.beginPath();
+    g.arc(x, y - 5 * s + bob, 3 * s, Math.PI * 1.05, Math.PI * 1.95);
+    g.fill();
+    if (p.gear?.weapon && !p.child) {
+      g.strokeStyle = '#c8c8d0';
+      g.lineWidth = 0.8;
+      g.beginPath();
+      g.moveTo(x + 4, y + 4);
+      g.lineTo(x + 6, y - 6);
+      g.stroke();
+    }
+    if (p.carry) {
+      g.fillStyle = ITEMS[p.carry.type]?.color ?? '#aaa';
+      g.fillRect(x - 3, y - 1 + bob, 6, 4);
+    }
+    if (p.mental) {
+      g.fillStyle = '#ffb040';
+      g.font = 'bold 6px sans-serif';
+      g.fillText('!', x + 5, y - 6);
+    } else if (p.prophet) {
+      g.strokeStyle = 'rgba(255,240,170,0.8)';
+      g.lineWidth = 0.7;
+      g.beginPath();
+      g.ellipse(x, y - 8.5 * s, 3, 1, 0, 0, Math.PI * 2);
+      g.stroke();
+    }
+    if (p.disease) {
+      g.fillStyle = '#9fe070';
+      g.fillRect(x - 6, y - 7, 2, 2);
+    }
+  }
+
+  drawAnimal(g, p, x, y) {
+    const sp = SPECIES[p.species];
+    const col = sp.color;
+    const dir = p.x - p.px >= 0 ? 1 : -1;
+    g.fillStyle = 'rgba(0,0,0,0.3)';
+    g.beginPath();
+    g.ellipse(x, y + 5, 5, 2, 0, 0, Math.PI * 2);
+    g.fill();
+    if (p.downed) {
+      g.fillStyle = col;
+      g.fillRect(x - 5, y, 10, 4);
+      return;
+    }
+    g.fillStyle = col;
+    g.beginPath();
+    g.ellipse(x, y + 1, 5.5, 3.5, 0, 0, Math.PI * 2);
+    g.fill();
+    g.beginPath();
+    g.ellipse(x + 5 * dir, y - 2, 2.6, 2.2, 0, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = shade(col, -35);
+    g.fillRect(x - 4, y + 3, 1.5, 3);
+    g.fillRect(x + 3, y + 3, 1.5, 3);
+    if (p.species === 'deer') {
+      g.strokeStyle = '#d8c8a8';
+      g.lineWidth = 0.7;
+      g.beginPath();
+      g.moveTo(x + 5 * dir, y - 4);
+      g.lineTo(x + 4 * dir, y - 7);
+      g.moveTo(x + 6 * dir, y - 4);
+      g.lineTo(x + 7 * dir, y - 7);
+      g.stroke();
+    } else if (p.species === 'boar') {
+      g.fillStyle = '#eee';
+      g.fillRect(x + 7 * dir - 0.5, y - 1.5, 1.5, 1);
+    }
+    if (p.manhunter) {
+      g.fillStyle = '#ff3030';
+      g.fillRect(x + 4 * dir, y - 3, 1, 1);
+    }
+  }
+
+  drawFire(g) {
+    const { world } = this.sim;
+    const t = this.time;
+    for (const i of this.sim.env.fires) {
+      const f = world.fire[i];
+      if (f <= 0) continue;
+      const x = world.tx(i) * TILE, y = world.ty(i) * TILE;
+      g.fillStyle = `rgba(255,80,20,${Math.min(0.5, f * 0.4)})`;
+      g.fillRect(x, y, TILE, TILE);
+      for (let k = 0; k < 3; k++) {
+        const ph = t * 9 + i * 1.7 + k * 2.1;
+        const fx = x + 3 + k * 5 + Math.sin(ph) * 1.5;
+        const fh = (5 + Math.sin(ph * 1.3) * 2) * Math.min(1.3, f + 0.3);
+        g.fillStyle = k === 1 ? '#ffd040' : '#ff7020';
+        g.beginPath();
+        g.moveTo(fx - 2.5, y + TILE - 2);
+        g.quadraticCurveTo(fx, y + TILE - 2 - fh * 2, fx + 2.5, y + TILE - 2);
+        g.fill();
+      }
+    }
+  }
+
+  drawEffects(g) {
+    const { sim } = this;
+    for (const e of sim.effects) {
+      const k = e.t / e.life;
+      const X = e.x * TILE + TILE / 2, Y = e.y * TILE + TILE / 2;
+      switch (e.type) {
+        case 'bolt': {
+          g.strokeStyle = `rgba(230,240,255,${1 - k})`;
+          g.lineWidth = 2;
+          g.beginPath();
+          let px = X, py = Y - 260;
+          g.moveTo(px, py);
+          const rng = hash(e.x * 131 + e.y);
+          for (let s = 1; s <= 10; s++) {
+            const nx = X + (((rng >> s) % 21) - 10) * (1 - s / 10);
+            const ny = Y - 260 + 26 * s;
+            g.lineTo(nx, ny);
+          }
+          g.stroke();
+          g.fillStyle = `rgba(200,220,255,${0.5 * (1 - k)})`;
+          g.beginPath();
+          g.arc(X, Y, 14 * (1 - k) + 4, 0, Math.PI * 2);
+          g.fill();
+          break;
+        }
+        case 'glow': {
+          g.fillStyle = hexA(e.color, 0.5 * (1 - k));
+          g.beginPath();
+          g.arc(X, Y, 6 + 20 * k, 0, Math.PI * 2);
+          g.fill();
+          for (let s = 0; s < 6; s++) {
+            const a = s + this.time * 2;
+            g.fillStyle = hexA(e.color, 1 - k);
+            g.fillRect(X + Math.cos(a) * 10 * k * 1.5, Y - 30 * k + Math.sin(a) * 6, 1.5, 1.5);
+          }
+          break;
+        }
+        case 'ring': {
+          g.strokeStyle = hexA(e.color, 1 - k);
+          g.lineWidth = 2;
+          g.beginPath();
+          g.arc(X, Y, e.r * TILE * (0.3 + k), 0, Math.PI * 2);
+          g.stroke();
+          break;
+        }
+        case 'meteor': {
+          const sx = X + 300 * (1 - k), sy = Y - 400 * (1 - k);
+          g.strokeStyle = 'rgba(255,180,80,0.8)';
+          g.lineWidth = 3;
+          g.beginPath();
+          g.moveTo(sx, sy);
+          g.lineTo(sx + 40, sy - 55);
+          g.stroke();
+          g.fillStyle = '#fff2c0';
+          g.beginPath();
+          g.arc(sx, sy, 4, 0, Math.PI * 2);
+          g.fill();
+          g.strokeStyle = `rgba(255,80,40,${0.3 + k * 0.5})`;
+          g.beginPath();
+          g.arc(X, Y, 3 * TILE * (1.2 - k), 0, Math.PI * 2);
+          g.stroke();
+          break;
+        }
+        case 'impact': {
+          g.fillStyle = `rgba(255,200,120,${0.6 * (1 - k)})`;
+          g.beginPath();
+          g.arc(X, Y, 60 * k + 8, 0, Math.PI * 2);
+          g.fill();
+          g.strokeStyle = `rgba(255,255,255,${1 - k})`;
+          g.lineWidth = 2;
+          g.beginPath();
+          g.arc(X, Y, 100 * k, 0, Math.PI * 2);
+          g.stroke();
+          break;
+        }
+        case 'hit': {
+          g.fillStyle = `rgba(255,60,40,${1 - k})`;
+          g.beginPath();
+          g.arc(X, Y - 2, 3 + 3 * k, 0, Math.PI * 2);
+          g.fill();
+          break;
+        }
+        case 'shot':
+        case 'swing': {
+          g.strokeStyle = `rgba(255,255,220,${(1 - k) * 0.8})`;
+          g.lineWidth = 0.8;
+          g.beginPath();
+          g.moveTo(X, Y);
+          g.lineTo(e.tx * TILE + TILE / 2, e.ty * TILE + TILE / 2);
+          g.stroke();
+          break;
+        }
+        case 'bubble': {
+          g.globalAlpha = Math.min(1, (1 - k) * 2);
+          g.fillStyle = 'rgba(20,20,30,0.7)';
+          g.beginPath();
+          g.arc(X + 6, Y - 14 - k * 6, 4.5, 0, Math.PI * 2);
+          g.fill();
+          g.fillStyle = e.color;
+          g.font = 'bold 6px sans-serif';
+          g.textAlign = 'center';
+          g.fillText(e.icon, X + 6, Y - 12 - k * 6);
+          g.globalAlpha = 1;
+          break;
+        }
+        case 'alert': {
+          g.strokeStyle = `rgba(255,60,60,${(1 - k) * (0.5 + 0.5 * Math.sin(this.time * 10))})`;
+          g.lineWidth = 3;
+          g.beginPath();
+          g.arc(X, Y, 20 + 10 * Math.sin(this.time * 6), 0, Math.PI * 2);
+          g.stroke();
+          break;
+        }
+      }
+    }
+  }
+
+  drawTargeting(g) {
+    if (!this.targeting || !this.hover) return;
+    const { power } = this.targeting;
+    const { x, y } = this.hover;
+    const color = power.cat === 'wrath' ? '255,90,70' : power.cat === 'grace' ? '255,225,140' : '150,220,255';
+    g.strokeStyle = `rgba(${color},0.9)`;
+    g.fillStyle = `rgba(${color},0.15)`;
+    g.lineWidth = 1;
+    if (power.target === 'area') {
+      g.beginPath();
+      g.arc(x * TILE + TILE / 2, y * TILE + TILE / 2, (power.radius + 0.5) * TILE, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+    } else {
+      g.fillRect(x * TILE, y * TILE, TILE, TILE);
+      g.strokeRect(x * TILE + 0.5, y * TILE + 0.5, TILE - 1, TILE - 1);
+    }
+  }
+
+  drawWeather(g, W, H) {
+    const { env } = this.sim;
+    const w = WEATHER[env.weather];
+    const t = this.time;
+    if (w.rain > 0 && !w.snow) {
+      g.strokeStyle = 'rgba(170,190,230,0.35)';
+      g.lineWidth = 1 * this.dpr;
+      g.beginPath();
+      const n = Math.floor(260 * w.rain);
+      for (let k = 0; k < n; k++) {
+        const hx = hash(k * 2654435761);
+        const x = ((hx % 10000) / 10000) * W + ((t * 120) % 40) * this.dpr;
+        const y = ((((hx >> 7) % 10000) / 10000) * H + t * 900 * this.dpr) % H;
+        g.moveTo(x, y);
+        g.lineTo(x - 3 * this.dpr, y + 12 * this.dpr);
+      }
+      g.stroke();
+    }
+    if (w.snow) {
+      g.fillStyle = 'rgba(255,255,255,0.8)';
+      const n = Math.floor(300 * w.rain);
+      for (let k = 0; k < n; k++) {
+        const hx = hash(k * 2246822519);
+        const x = (((hx % 10000) / 10000) * W + Math.sin(t + k) * 20 * this.dpr + t * 30 * this.dpr) % W;
+        const y = ((((hx >> 7) % 10000) / 10000) * H + t * 60 * this.dpr * (1 + (k % 3) * 0.3)) % H;
+        g.fillRect(x, y, 2 * this.dpr, 2 * this.dpr);
+      }
+    }
+    if (w.fog) {
+      g.fillStyle = 'rgba(200,205,215,0.22)';
+      g.fillRect(0, 0, W, H);
+    }
+  }
+
+  darkness() {
+    const { sim } = this;
+    const h = (sim.tick % TICKS_PER_DAY) / TICKS_PER_HOUR;
+    let d;
+    if (h < 5) d = 1;
+    else if (h < 7) d = 1 - (h - 5) / 2;
+    else if (h < 19) d = 0;
+    else if (h < 21) d = (h - 19) / 2;
+    else d = 1;
+    let a = d * 0.62;
+    if (sim.env.conditions.some((c) => c.type === 'eclipse')) a = Math.max(a, 0.6);
+    const wx = WEATHER[sim.env.weather];
+    if (wx.rain >= 0.8 || sim.env.weather === 'cloudy') a += 0.06;
+    return a;
+  }
+
+  drawLight(g, W, H, z, sx, sy) {
+    const { sim } = this;
+    const { world } = sim;
+    const a = this.darkness();
+    const aurora = sim.env.conditions.some((c) => c.type === 'aurora');
+    if (a <= 0.01 && !aurora) return;
+    const l = this.lctx;
+    l.globalCompositeOperation = 'source-over';
+    l.clearRect(0, 0, W, H);
+    l.fillStyle = `rgba(8,12,34,${a})`;
+    l.fillRect(0, 0, W, H);
+    l.globalCompositeOperation = 'destination-out';
+    const toScreen = (tx, ty) => [W / 2 + (tx * TILE + TILE / 2 - this.cam.x) * z + sx, H / 2 + (ty * TILE + TILE / 2 - this.cam.y) * z + sy];
+    const light = (tx, ty, r, strength) => {
+      const [x, y] = toScreen(tx, ty);
+      const R = r * TILE * z;
+      if (x < -R || y < -R || x > W + R || y > H + R) return;
+      const grad = l.createRadialGradient(x, y, 0, x, y, R);
+      grad.addColorStop(0, `rgba(0,0,0,${strength})`);
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      l.fillStyle = grad;
+      l.beginPath();
+      l.arc(x, y, R, 0, Math.PI * 2);
+      l.fill();
+    };
+    for (const b of world.buildings.values()) {
+      if (!b.built) continue;
+      const d = BUILDINGS[b.type];
+      const flick = 0.95 + Math.sin(this.time * 7 + b.id) * 0.05;
+      if (d.light) light(b.x + (b.w - 1) / 2, b.y + (b.h - 1) / 2, d.light * flick, 0.9);
+      else if (d.beds) light(b.x + (b.w - 1) / 2, b.y + (b.h - 1) / 2, 2.5, 0.5);
+    }
+    let n = 0;
+    for (const i of sim.env.fires) {
+      if (n++ > 120) break;
+      light(world.tx(i), world.ty(i), 3.5, 0.8);
+    }
+    for (const e of sim.effects) {
+      if (e.type === 'glow' || e.type === 'impact' || e.type === 'bolt') light(e.x, e.y, 6, 1 - e.t / e.life);
+    }
+    for (const p of world.pawns) if (p.prophet && !p.dead) light(p.x, p.y, 2, 0.5);
+    g.drawImage(this.light, 0, 0);
+    // warm tint near fires
+    if (aurora && a > 0.2) {
+      const grad = g.createLinearGradient(0, 0, W, H * 0.6);
+      const ph = Math.sin(this.time * 0.5);
+      grad.addColorStop(0, `rgba(80,255,160,${0.08 + ph * 0.03})`);
+      grad.addColorStop(0.5, `rgba(150,90,255,${0.07 - ph * 0.02})`);
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, W, H);
+    }
+  }
+
+  // ------------------------------------------------------------ picking
+  pick(sx, sy) {
+    const { world } = this.sim;
+    const wpos = this.screenToWorld(sx, sy);
+    let best = null, bd = 10;
+    for (const p of world.pawns) {
+      if (p.dead || p.left) continue;
+      const pos = this.pawnPos(p);
+      const d = Math.hypot(pos.x - wpos.x, pos.y - wpos.y);
+      if (d < bd) {
+        bd = d;
+        best = p;
+      }
+    }
+    if (best) return { pawn: best.id };
+    const tx = Math.floor(wpos.x / TILE), ty = Math.floor(wpos.y / TILE);
+    if (!world.inBounds(tx, ty)) return null;
+    const i = world.idx(tx, ty);
+    const bid = world.buildingAt[i];
+    if (bid >= 0) return { building: bid, tile: i };
+    return { tile: i };
+  }
+}
+
+function shade(hex, amt) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = Math.max(0, Math.min(255, (n >> 16) + amt));
+  const g = Math.max(0, Math.min(255, ((n >> 8) & 255) + amt));
+  const b = Math.max(0, Math.min(255, (n & 255) + amt));
+  return `rgb(${r},${g},${b})`;
+}
+function hexA(hex, a) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${Math.max(0, a)})`;
+}

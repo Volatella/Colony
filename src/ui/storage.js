@@ -52,3 +52,14 @@ export function getSettings() {
 export function setSettings(s) {
   ls()?.setItem(PREFIX + 'settings', JSON.stringify(s));
 }
+
+export function getAchievements() {
+  try {
+    return JSON.parse(ls()?.getItem(PREFIX + 'achievements') ?? '[]');
+  } catch {
+    return [];
+  }
+}
+export function setAchievements(list) {
+  ls()?.setItem(PREFIX + 'achievements', JSON.stringify(list));
+}

@@ -9,6 +9,7 @@ import { addResearch, ensureProject, TECH_BY_ID, eraOf } from './tech.js';
 import { statusOf, changeAttitude, sendAllies, recruitPrisoner } from './factions.js';
 import { startFlood, startTornado, startEruption, startRats, startLocusts } from './catastrophes.js';
 import { spawnBeast, raiseRuin } from './wilds.js';
+import { lockReason, gainDomain } from './director.js';
 
 export const CATEGORIES = [
   { id: 'grace', name: 'Grace', desc: 'Gifts and mercies' },
@@ -597,6 +598,10 @@ export function usePower(sim, id, target = {}, free = false) {
   if (!power) return 'Unknown power';
   const cost = free ? 0 : powerCost(sim, power);
   if (sim.director.favor < cost) return 'Not enough Favor';
+  if (!free) {
+    const locked = lockReason(sim, power);
+    if (locked) return locked;
+  }
   if (power.target === 'pawn' && target.pawn == null) return 'Choose a target';
   if ((power.target === 'tile' || power.target === 'area') && target.tile == null) return 'Choose a location';
   const err = power.apply(sim, target);
@@ -606,6 +611,7 @@ export function usePower(sim, id, target = {}, free = false) {
     sim.director.used[id] = (sim.director.used[id] ?? 0) + 1;
     if (power.kind === 'miracle') sim.director.grace += cost;
     if (power.kind === 'wrath') sim.director.wrath += cost;
+    gainDomain(sim, power.cat, power.cost, POWERS);
   }
   return null;
 }

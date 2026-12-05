@@ -5,6 +5,7 @@ import { addThought, changeOpinion, opinion, traitVal, hasTrait } from './pawn.j
 import { makeJob, cheb, nearestBuilding, RUNNING, DONE, FAIL } from './jobs.js';
 import { findPath } from './path.js';
 import { LAST } from './names.js';
+import { bestTemple } from './director.js';
 
 // ------------------------------------------------------------------ backstories
 
@@ -197,7 +198,7 @@ function startGathering(sim, type, site, organizer) {
   const soc = sim.society;
   soc.gathering = { type, site: site.id, organizer: organizer?.id ?? null, start: sim.tick, until: sim.tick + 3 * TICKS_PER_HOUR, attended: [], present: [] };
   if (type === 'worship') {
-    sim.log(`${organizer.first} calls the faithful to worship at the shrine.`, 'divine', organizer.id);
+    sim.log(`${organizer.first} calls the faithful to worship at the ${BUILDINGS[site.type].name.toLowerCase()}.`, 'divine', organizer.id);
   } else {
     sim.log(`The settlers lay out a feast around the fire${organizer ? `, organised by ${organizer.first}` : ''}.`, 'good', organizer?.id ?? null);
   }
@@ -209,7 +210,9 @@ function endGathering(sim) {
   soc.gathering = null;
   const n = g.present.length;
   if (g.type === 'worship') {
-    const surge = Math.round(n * 3 + (hasCommandment(sim, 'devotion') ? n : 0));
+    const site = sim.world.buildings.get(g.site);
+    const mult = site ? BUILDINGS[site.type].worshipMult ?? 1 : 1;
+    const surge = Math.round((n * 3 + (hasCommandment(sim, 'devotion') ? n : 0)) * mult);
     sim.director.favor = Math.min(sim.director.maxFavor, sim.director.favor + surge);
     sim.log(n ? `The worship ends. ${n} settler${n > 1 ? 's' : ''} prayed together; your Favor swells (+${surge}).` : 'No one came to worship.', n ? 'divine' : 'info');
   } else {
@@ -391,7 +394,7 @@ export function hourlySociety(sim) {
   const hour = sim.hour;
   if (!soc.gathering && hour >= 10 && hour <= 17 && !sim.raids.some((r) => !r.over)) {
     const cols = world.colonists(false);
-    const shrine = world.buildingsOf('shrine')[0];
+    const shrine = bestTemple(sim)?.b;
     // worship: every few days, more often under Devotion
     if (shrine && cols.length >= 3 && sim.tick >= soc.nextWorship) {
       const faithful = cols.filter((p) => !p.cultist && !p.child && p.faith > 35).sort((a, b) => (b.prophet ? 100 : 0) + b.faith - ((a.prophet ? 100 : 0) + a.faith));

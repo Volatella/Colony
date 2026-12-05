@@ -33,6 +33,7 @@ This file is the single source of truth for continuing development across sessio
 | `src/sim/tech.js` | Research eras (stone → bronze → iron), 12 technologies, colony choice of study, Director focus. |
 | `src/sim/catastrophes.js` | Floods, tornadoes, ash winter (eruption), plague rats, locust swarms; `sim.disasters` state and ticking; `biomeOf`. |
 | `src/sim/wilds.js` | Ruins and their exploration, artifacts (relics), legendary beasts, ecology (breeding, migration, wolves following deer). |
+| `src/sim/director.js` | Director progression: domain XP and power tiers (`POWER_TIER`, `lockReason`), faith milestones, temples (`bestTemple`, `favorCap`), scenarios and goals (`SCENARIOS`, `checkGoal`, `goalProgress`), achievements (`ACHIEVEMENTS`). |
 | `src/sim/combat.js` | Melee and ranged attacks (bows, thrown spears), barricade cover, watchtower volleys. |
 | `src/sim/save.js` | JSON save/load (typed arrays as base64; jobs are dropped and re-chosen). |
 | `src/sim/powers.js` | The Director's powers, `usePower`, faith/fear reactions (`witness`). |
@@ -60,8 +61,8 @@ Visual-only events go in `sim.effects`; narrative goes through `sim.log(text, ki
 | 4 | Conflict & factions: neighbours, diplomacy, bows, defences, prisoners, kidnapping, raid morale | ✅ Done |
 | 5 | Economy & technology: research eras, tech tree, bakery, well, smithy, tavern, fishing, parkas, hearths | ✅ Done |
 | 6 | World, biomes & catastrophes: four biomes, floods, tornadoes, ash winter, rats, locusts, ruins, relics, legendary beasts, ecology | ✅ Done |
-| 7 | Director progression & goals | ⏳ Next |
-| 8 | Sound, art & onboarding | Planned |
+| 7 | Director progression & goals: domains and power tiers, faith milestones, temples, scenarios, achievements | ✅ Done |
+| 8 | Sound, art & onboarding | ⏳ Next |
 
 ### Phase 3 summary (`src/sim/society.js`)
 
@@ -194,6 +195,39 @@ Visual-only events go in `sim.effects`; narrative goes through `sim.log(text, ki
   ±1 between runs. Exploring ruins was the biggest risk, through guardian beasts. Guardians now
   wake only from day 15 with 6+ settlers. Settlers only face a legend with 3 allies or a bow.
 
+### Phase 7 summary (`src/sim/director.js`)
+
+- **Divine domains**: `sim.director.domains[cat].xp` grows by the Favor cost of every power the
+  Director uses in that category (storyteller uses don't count). Levels I/II/III need 0/60/200
+  XP. Powers listed in `POWER_TIER` are tier 2 or 3 and locked until their domain reaches that
+  level. `usePower` refuses them with a reason unless `free`, so the storyteller can still send
+  them. Sandbox (unlimited) unlocks everything. A level-up logs the newly opened powers. The
+  powers panel greys out locked powers (🔒, with the unlock condition in the tooltip) and shows
+  each domain's level in the category header.
+- **Faith milestones** (average faith 40/60/80, `director.milestones`): each one adds +25 max
+  Favor and +25 XP to every domain, and logs a divine event. The Favor cap is now `favorCap()`:
+  100, plus 30 per shrine, 60 per temple, 150 per Great Temple, and 25 per milestone.
+- **Temples**: Shrine (×1) → Temple (bronze era, ×1.6 worship Favor) → Great Temple (iron era,
+  4×4 wonder, ×2.5). Worship is held at the best one (`bestTemple`). The planner builds a temple
+  at faith > 45 with 6+ settlers and a Great Temple at faith > 55 with 8+ (both lower in
+  Ascension). The renderer draws a pillared temple and a golden-domed Great Temple.
+- **Scenarios** (`sim.options.scenario`, `sim.goal`, chosen on the New world screen):
+  - Free play (the default).
+  - The Shepherd: 20 settlers and the Iron Age.
+  - Ascension: a Great Temple and average faith 80.
+  - The Adversary: extinction within two years. Smite, Lightning and Meteor are forbidden.
+  - Exodus: forces the tundra; survive three winters.
+
+  `checkGoal` runs hourly. A colony counts as extinct only after a full day empty. The outcome
+  is logged as "Victory — …" or "Defeat — …" (with an event card) and play continues. The new
+  Goals tab shows goal progress, domain bars and locked powers, faith milestones, the current
+  temple and achievements.
+- **Balance**: Phase 7 doesn't change survival (temperate 8.3, tundra 8.55 over 20 seeds).
+  Temples only draw labour once faith is high.
+- **Achievements** (15, `ACHIEVEMENTS` with `check(sim)`): the UI checks them on each update,
+  stores unlocked ids in localStorage (`getAchievements`/`setAchievements`) and shows a toast at
+  the top of the screen.
+
 ### Known issues / balance notes
 
 - Cold snaps are mostly solved by hearths and parkas. A colony that loses its hunters before
@@ -201,43 +235,44 @@ Visual-only events go in `sim.effects`; narrative goes through `sim.log(text, ki
 - Raids still cause most deaths through blood loss: there are no bandages before Medicine.
 - Tundra colonies mostly starve rather than freeze. Fishing and hunting carry them, so an early
   Fishing focus helps.
+- Arid steppe is the hardest land in practice: about 6–7 settlers on average at day 40, mostly
+  lost to starvation and raids. Phase 7 eased its drought and locust rates a little. Irrigation
+  or drought-hardy crops would be a natural fix.
 - Results swing a lot from seed to seed: a single raid can decide a colony. Compare balance
   changes with 20 seeds and treat differences under 1.0 as noise.
 - A wolf pack in the first ten days can still wipe out a young colony (seed 10).
 - Early famine in some seeds (seed 2), before the first harvest.
 
-## Next phase: 7 — Director progression & goals
+## Next phase: 8 — Sound, art & onboarding
 
-- **Divine domains**: the Director starts with a core set of powers. Domains (Grace, Nature,
-  Wrath, Fate) level up through use and through colony milestones. Each level unlocks stronger
-  powers (e.g. Resurrection, Warband, Eruption and Summon Beast start locked). Store the levels
-  in `sim.director.domains`. Show locked powers greyed out with their unlock condition in the
-  powers panel.
-- **Faith milestones**: when average faith passes 40/60/80, raise max Favor and passive
-  income, give a one-off "revelation" event, and let the colony build higher temple tiers.
-- **Temple tiers**: Shrine → Temple (bronze era, more worshippers, more Favor per gathering) →
-  Great Temple (iron era, a wonder that takes a long time to build). The planner should build
-  them as faith grows.
-- **Scenarios and goals**, chosen on the New world screen, with a goal tracker on a new Goals
-  tab and victory or defeat cards:
-  - *Shepherd*: reach 20 settlers and the Iron Age.
-  - *Ascension*: complete the Great Temple with average faith ≥ 80.
-  - *Ruin*: bring the colony to extinction within 2 years using indirect powers only.
-  - *Exodus*: survive 3 tundra winters.
-  - *Sandbox*: no goal (the default).
-- **Achievements**: saved in localStorage by the UI (the sim only emits `sim.log` kinds or
-  stats). Examples: slay a legend, find all six relics, survive an ash winter, a wedding in a
-  tornado year, 100 settlers born.
-- **Balance**: early raids and blood loss are still the biggest killer. Consider bandages
-  (herbs stop bleeding faster) or first aid as a stone-age tech.
-- **Tests**: domain unlocks, faith milestones, temple tiers, each scenario's win/lose
-  detection, and save round-trip of director progression.
+- **Procedural audio** (`src/ui/audio.js`, WebAudio only, no asset files):
+  - Ambience that follows weather, time of day and season: wind, rain, birds by day, crickets
+    at night, a crackling fire near the camera.
+  - Stingers for log kinds: birth, death, raid horn, divine chime, victory and defeat.
+  - A power-cast sound per category.
+  - Mute and volume in Settings, stored in `getSettings`. Start the audio context only after
+    the first user gesture.
+- **Art pass**:
+  - Richer settler sprites: walking bob, carried items, hair styles.
+  - Building construction stages (scaffold → walls → roof).
+  - Smoke from chimneys and campfires.
+  - Seasonal tree colours (autumn leaves, bare winter trees).
+  - Shoreline foam.
+  - Clearer selection rings.
+- **Onboarding**: an optional tutorial on the first run. A short sequence of hint cards
+  anchored to UI elements: what the Director is, Favor, casting a power, the inspector, the
+  storyteller, goals. Dismissable, and remembered in localStorage. Also a "?" help overlay
+  listing controls and systems.
+- **Polish**: keyboard shortcuts for tabs; a pause indicator; a speed readout; tooltips for
+  every stat; a final pass on the README with screenshots.
+- **Tests**: keep `src/sim` headless. Audio and tutorial are UI-only, so add a Playwright smoke
+  script under `tools/` that loads the page, clicks through the tutorial and asserts no console
+  errors.
 
 ## Later phases (outline)
 
 5. **Economy & technology** — done (taming/herding, flax and a market stall are still open).
 6. **World & catastrophes** — done.
-7. **Director progression** — divine domains unlocked by faith milestones, temples tiers,
-   scenarios and goals (Ascension, Ruin), achievements.
+7. **Director progression** — done.
 8. **Sound, art & onboarding** — procedural WebAudio ambience and stingers, richer sprites,
    tutorial.

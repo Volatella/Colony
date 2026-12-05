@@ -8,7 +8,8 @@ import { CROP_IDS } from '../sim/world.js';
 import { COMMANDMENTS, COMMANDMENT_COST, issueCommandment, leaderOf, backstoryOf, isRestDay } from '../sim/society.js';
 import { statusOf, STATUS_LABEL, attitudeColor, factionById } from '../sim/factions.js';
 import { TECHS, ERAS, TECH_BY_ID, eraOf, available, setFocus, ERA_GATE } from '../sim/tech.js';
-import { listSaves, saveToSlot, loadFromSlot, deleteSlot, getSettings, setSettings } from './storage.js';
+import { listSaves, saveToSlot, loadFromSlot, deleteSlot, getSettings, setSettings, getAchievements, setAchievements } from './storage.js';
+import { lockReason, tierOf, domainLevel, DOMAIN_XP, ROMAN, SCENARIOS, goalProgress, FAITH_MILESTONES, avgFaith, ACHIEVEMENTS, newAchievements, bestTemple } from '../sim/director.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const $ = (sel) => document.querySelector(sel);
@@ -130,7 +131,7 @@ export class UI {
     const el = $('#powers');
     let html = '';
     for (const c of CATEGORIES) {
-      html += `<div class="cat ${c.id}"><h3 title="${esc(c.desc)}">${esc(c.name)}</h3>`;
+      html += `<div class="cat ${c.id}"><h3 title="${esc(c.desc)}">${esc(c.name)} <span class="lvl" data-domain="${c.id}"></span></h3>`;
       for (const p of POWERS.filter((x) => x.cat === c.id)) {
         const tgt = { none: 'Takes effect at once.', tile: 'Click a location.', area: 'Click an area.', pawn: 'Click a creature.' }[p.target];
         html += `<button class="power" data-action="power" data-id="${p.id}" data-tip="<b>${esc(p.name)}</b><br>${esc(p.desc)}<br><span class='muted'>${tgt}</span>">
@@ -171,6 +172,11 @@ export class UI {
     const power = POWER_BY_ID[id];
     const r = this.renderer;
     if (r.targeting?.power.id === id) return this.disarm();
+    const locked = lockReason(this.sim, power);
+    if (locked) {
+      this.flashHint(locked);
+      return;
+    }
     if (this.sim.director.favor < powerCost(this.sim, power)) {
       this.flashHint('Not enough Favor. Faith and fear replenish it over time.');
       return;
@@ -262,6 +268,8 @@ export class UI {
     if (this.tab === 'colony') this.renderColony();
     if (this.tab === 'world') this.renderWorld();
     if (this.tab === 'tech') this.renderTech();
+    if (this.tab === 'goals') this.renderGoals();
+    this.checkAchievements();
     if (this.tab === 'chronicle') this.renderChronicle(force);
     const banner = $('#banner');
     if (sim.extinct) {
@@ -285,13 +293,22 @@ export class UI {
     $('#favor .fill').style.width = `${d.unlimited ? 100 : (100 * d.favor) / d.maxFavor}%`;
     $('#favor .val').textContent = d.unlimited ? '∞ unlimited' : `${Math.floor(d.favor)}/${d.maxFavor} (+${(d.regen ?? 0).toFixed(1)}/h)`;
     $('#director-title').textContent = directorTitle(sim);
+    document.querySelectorAll('.lvl[data-domain]').forEach((el) => {
+      el.textContent = d.unlimited ? '' : ROMAN[domainLevel(sim, el.dataset.domain)];
+    });
     document.querySelectorAll('#speed button').forEach((b) => b.classList.toggle('active', +b.dataset.speed === this.game.speed));
     document.querySelectorAll('.power:not(.cmd)').forEach((b) => {
       const p = POWER_BY_ID[b.dataset.id];
       const cost = powerCost(sim, p);
-      b.disabled = d.favor < cost;
+      const locked = lockReason(sim, p);
+      b.disabled = d.favor < cost || !!locked;
+      b.classList.toggle('locked', !!locked);
       const c = b.querySelector('.cost');
-      c.textContent = d.unlimited ? '' : cost;
+      c.textContent = locked ? '🔒' : d.unlimited ? '' : cost;
+      if (locked !== b._lock) {
+        b._lock = locked;
+        b.dataset.tip = `<b>${esc(p.name)}</b><br>${esc(p.desc)}<br><span class='muted'>${locked ? esc(locked) : { none: 'Takes effect at once.', tile: 'Click a location.', area: 'Click an area.', pawn: 'Click a creature.' }[p.target]}</span>`;
+      }
     });
   }
 
@@ -460,6 +477,77 @@ export class UI {
     const cult = sim.world.colonists().filter((p) => p.cultist);
     if (soc.cultName && cult.length) html += `<div class="neg">Cult</div><div class="neg">${esc(soc.cultName)} (${cult.length})</div>`;
     return html + '</div>';
+  }
+
+  renderGoals() {
+    const sim = this.sim;
+    const d = sim.director;
+    const key = JSON.stringify([sim.goal, d.domains, d.milestones, Math.round(avgFaith(sim)), sim.world.colonists().length, sim.day, (this.achieved ?? []).length,
+      sim.world.buildingsOf('temple', false).length, sim.world.buildingsOf('greattemple', false).length, d.unlimited]);
+    if (key === this._goalsKey) return;
+    this._goalsKey = key;
+    const sc = SCENARIOS[sim.goal?.id] ?? SCENARIOS.sandbox;
+    let html = `<h2>${sc.icon} ${esc(sc.name)}</h2><div class="sub">${esc(sc.desc)}</div>`;
+    if (sim.goal?.status === 'won') html += '<div class="goal-banner won">♛ Victory — the goal is fulfilled. The world goes on.</div>';
+    else if (sim.goal?.status === 'lost') html += '<div class="goal-banner lost">The goal has slipped away. The world goes on.</div>';
+    for (const g of goalProgress(sim)) {
+      const frac = g.invert ? null : Math.min(1, g.value / g.target);
+      html += frac == null ? `<div class="grid2 small"><div>${esc(g.label)}</div><div>${esc(g.text ?? String(g.value))}</div></div>`
+        : this.meter(esc(g.label), frac, frac >= 1 ? '#8fd49a' : '#c8a8ff', g.text ?? `${g.value}/${g.target}`);
+    }
+    // domains
+    html += '<h4>Divine domains</h4>';
+    if (d.unlimited) html += '<div class="small muted">Unlimited power: every domain is open to you.</div>';
+    else {
+      html += '<div class="small muted">Spending Favor in a domain deepens it and unlocks its greater powers.</div>';
+      for (const cat of ['grace', 'nature', 'wrath', 'fate']) {
+        const lvl = domainLevel(sim, cat);
+        const xp = d.domains?.[cat]?.xp ?? 0;
+        const next = DOMAIN_XP[lvl];
+        const prev = DOMAIN_XP[lvl - 1];
+        const frac = next == null ? 1 : (xp - prev) / (next - prev);
+        const locked = POWERS.filter((p) => p.cat === cat && tierOf(p) > lvl).map((p) => p.icon + ' ' + p.name);
+        html += this.meter(`${cat[0].toUpperCase() + cat.slice(1)} ${ROMAN[lvl]}`, frac, { grace: '#f3d98b', nature: '#8fd49a', wrath: '#e05a4a', fate: '#b49aff' }[cat], next == null ? 'max' : `${Math.floor(xp)}/${next}`);
+        if (locked.length) html += `<div class="small muted locked-list">Locked: ${locked.map(esc).join(', ')}</div>`;
+      }
+    }
+    // faith and temples
+    const f = avgFaith(sim);
+    html += `<h4>Faith</h4>` + this.meter('Average', f / 100, '#f3d98b', Math.round(f));
+    html += '<div class="milestones">' + FAITH_MILESTONES.map((m) => `<span class="ms ${(d.milestones ?? []).includes(m.at) ? 'got' : ''}" data-tip="${esc(m.text)}">${m.at} · ${esc(m.name)}</span>`).join('') + '</div>';
+    const t = bestTemple(sim);
+    const building = sim.world.buildingsOf('greattemple', false).find((b) => !b.built) ?? sim.world.buildingsOf('temple', false).find((b) => !b.built);
+    html += `<div class="small">${t ? `Worship at the <b>${esc(BUILDINGS[t.type].name)}</b> (Favor ×${t.mult})` : 'No place of worship yet.'}${building ? ` · <span class="pos">a ${esc(BUILDINGS[building.type].name)} is being raised</span>` : ''}</div>`;
+    // achievements
+    const got = this.achieved ?? [];
+    html += `<h4>Achievements (${got.length}/${ACHIEVEMENTS.length})</h4><div class="achievements">`;
+    for (const a of ACHIEVEMENTS) html += `<div class="ach ${got.includes(a.id) ? 'got' : ''}" data-tip="${esc(a.desc)}"><span class="ico">${a.icon}</span><span>${esc(a.name)}</span></div>`;
+    html += '</div>';
+    $('#tab-goals').innerHTML = html;
+  }
+
+  checkAchievements() {
+    if (!this.achieved) this.achieved = getAchievements();
+    const fresh = newAchievements(this.sim, this.achieved);
+    if (!fresh.length) return;
+    this.achieved = [...this.achieved, ...fresh.map((a) => a.id)];
+    setAchievements(this.achieved);
+    for (const a of fresh) this.achievementToast(`${a.icon} Achievement: <b>${esc(a.name)}</b> — ${esc(a.desc)}`);
+  }
+
+  achievementToast(html) {
+    let box = $('#ach-toasts');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'ach-toasts';
+      document.body.appendChild(box);
+    }
+    const el = document.createElement('div');
+    el.className = 'ach-toast';
+    el.innerHTML = html;
+    box.appendChild(el);
+    setTimeout(() => el.classList.add('out'), 4200);
+    setTimeout(() => el.remove(), 5000);
   }
 
   renderTech(force = false) {
@@ -681,11 +769,12 @@ export class UI {
   // ------------------------------------------------------------ event cards
   maybeCard(e) {
     if (!this.settings.eventCards || e.kind === 'divine' || e.kind === 'info') return;
-    const major = e.kind === 'death' || e.kind === 'birth' || /^Raiders!|married|has fallen|warband|stalking|wandered in|plague|caravan|tribute|alliance|carried off|Horns on the road|is now hostile|waters rise|tornado touches|mountain splits|locust swarm|plague rats|has come, and it is hungry|awakens|ancient relic|has been slain/i.test(e.text);
+    const major = e.kind === 'death' || e.kind === 'birth' || /^Raiders!|married|has fallen|warband|stalking|wandered in|plague|caravan|tribute|alliance|carried off|Horns on the road|is now hostile|waters rise|tornado touches|mountain splits|locust swarm|plague rats|has come, and it is hungry|awakens|ancient relic|has been slain|^Victory|^Defeat|^Faith milestone|dominion over/i.test(e.text);
     if (!major || $('#modal').hidden === false) return;
     const title = e.kind === 'death' ? 'A death in the colony' : e.kind === 'birth' ? 'A new life' : /^Raiders!/.test(e.text) ? 'Raid!' :
       /married/.test(e.text) ? 'A wedding' : /wandered in/.test(e.text) ? 'A newcomer' : /caravan/.test(e.text) ? 'Visitors' : /tribute/.test(e.text) ? 'Envoys' : /alliance/.test(e.text) ? 'An alliance' : /carried off/.test(e.text) ? 'Taken!' : /Horns on the road/.test(e.text) ? 'Allies arrive' : /is now hostile/.test(e.text) ? 'A new enemy' :
-      /waters rise|tornado|mountain splits|locust|rats/.test(e.text) ? 'Catastrophe!' : /hungry|awakens/.test(e.text) ? 'A legend stirs' : /relic/.test(e.text) ? 'A relic found' : /slain/.test(e.text) ? 'A legend falls' : 'Fate stirs';
+      /waters rise|tornado|mountain splits|locust|rats/.test(e.text) ? 'Catastrophe!' : /hungry|awakens/.test(e.text) ? 'A legend stirs' : /relic/.test(e.text) ? 'A relic found' : /slain/.test(e.text) ? 'A legend falls' :
+      /^Victory/.test(e.text) ? '♛ Victory' : /^Defeat/.test(e.text) ? 'Defeat' : /^Faith milestone/.test(e.text) ? 'A milestone of faith' : /dominion/.test(e.text) ? 'Your power grows' : 'Fate stirs';
     const card = $('#event-card');
     if (!card.hidden) {
       card.querySelector('.lines').insertAdjacentHTML('beforeend', `<div>${esc(e.text)}</div>`);
@@ -731,6 +820,10 @@ export class UI {
         <div><label>Founding settlers</label><select id="opt-cols">${[3, 4, 5, 6, 7, 8].map((n) => `<option ${n === 5 ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
       </div>
       <div class="row">
+        <div style="flex:1"><label>Scenario</label><select id="opt-scenario">${Object.entries(SCENARIOS).map(([k, v]) => `<option value="${k}">${v.icon} ${esc(v.name)}</option>`).join('')}</select>
+        <div class="small muted" id="opt-scenario-desc">${esc(SCENARIOS.sandbox.desc)}</div></div>
+      </div>
+      <div class="row">
         <div style="flex:1"><label>Land</label><select id="opt-biome">${Object.entries(BIOMES).map(([k, v]) => `<option value="${k}">${v.icon} ${esc(v.name)}</option>`).join('')}</select>
         <div class="small muted" id="opt-biome-desc">${esc(BIOMES.temperate.desc)}</div></div>
       </div>
@@ -766,8 +859,18 @@ export class UI {
         colonists: +$('#opt-cols').value,
         storyteller: $('#opt-story').value,
         biome: $('#opt-biome').value,
+        scenario: $('#opt-scenario').value,
         unlimited: $('#opt-power').value === 'unlimited',
       });
+    });
+    $('#opt-scenario')?.addEventListener('change', (e) => {
+      const sc = SCENARIOS[e.target.value];
+      $('#opt-scenario-desc').textContent = sc.desc;
+      if (sc.biome) {
+        $('#opt-biome').value = sc.biome;
+        $('#opt-biome-desc').textContent = BIOMES[sc.biome].desc;
+      }
+      $('#opt-biome').disabled = !!sc.biome;
     });
     $('#opt-biome')?.addEventListener('change', (e) => {
       $('#opt-biome-desc').textContent = BIOMES[e.target.value].desc;

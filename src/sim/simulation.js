@@ -26,6 +26,7 @@ import { towerVolley } from './combat.js';
 import { makeTech, knows } from './tech.js';
 import { makeDisasters, tickDisasters } from './catastrophes.js';
 import { placeRuins, tickWilds, dailyWilds, beastSlain } from './wilds.js';
+import { makeDomains, makeGoal, SCENARIOS, favorCap, hourlyDirector } from './director.js';
 
 const DISEASES = {
   flu: { name: 'Flu', rate: 0.012, imm: 0.022, drain: 0.15, contagion: 0.02 },
@@ -39,7 +40,9 @@ const SKILL_TITLES = {
 
 export class Simulation {
   constructor(opts = {}) {
-    this.options = { width: 120, height: 80, colonists: 5, popCap: 30, seed: (Math.random() * 1e9) | 0, biome: 'temperate', ...opts };
+    this.options = { width: 120, height: 80, colonists: 5, popCap: 30, seed: (Math.random() * 1e9) | 0, biome: 'temperate', scenario: 'sandbox', ...opts };
+    if (!SCENARIOS[this.options.scenario]) this.options.scenario = 'sandbox';
+    if (SCENARIOS[this.options.scenario].biome) this.options.biome = SCENARIOS[this.options.scenario].biome;
     if (!BIOMES[this.options.biome]) this.options.biome = 'temperate';
     this.seed = this.options.seed;
     this.rng = new RNG(this.seed);
@@ -49,7 +52,9 @@ export class Simulation {
     this.colony = {};
     this.director = {
       favor: 60, maxFavor: 100, unlimited: !!opts.unlimited, grace: 0, wrath: 0, used: {}, fertility: 1, fertilityUntil: 0,
+      domains: makeDomains(), milestones: [],
     };
+    this.goal = makeGoal(this.options.scenario);
     this.storyteller = makeStoryteller();
     this.society = makeSociety();
     this.tech = makeTech();
@@ -332,7 +337,7 @@ export class Simulation {
     hourlyFactions(this);
     // favor
     const d = this.director;
-    d.maxFavor = 100 + 30 * world.buildingsOf('shrine').length;
+    d.maxFavor = favorCap(this);
     let regen = 0.5;
     for (const p of cols) if (!p.cultist) regen += (p.faith / 100) * 0.28 + (p.fear / 100) * 0.2 + (p.prophet ? 0.15 : 0);
     d.regen = regen;
@@ -341,6 +346,7 @@ export class Simulation {
       d.fertility = 1;
       d.fertilityUntil = 0;
     }
+    hourlyDirector(this);
     this.updateRaids();
     this.updateCaravans();
     if (this.hour % 6 === 0) this.recordStats();

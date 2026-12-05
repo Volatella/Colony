@@ -89,7 +89,7 @@ export const BUILDINGS = {
     flammable: true, color: '#9b6a42', roof: '#7a3b26', desc: 'Cooks meals twice as fast.',
   },
   shrine: {
-    name: 'Shrine', w: 2, h: 2, cost: { stone: 30 }, work: 450, worship: true, flammable: false,
+    name: 'Shrine', w: 2, h: 2, cost: { stone: 30 }, work: 450, worship: true, worshipMult: 1, flammable: false,
     color: '#b8b0d8', roof: '#d8d0ff', light: 3, desc: 'Where settlers pray to the Director.',
   },
   infirmary: {
@@ -131,6 +131,14 @@ export const BUILDINGS = {
   house: {
     name: 'Stone House', w: 3, h: 3, cost: { stone: 45, wood: 15 }, work: 640, beds: 3, shelter: true, warmth: 3, flammable: false, tech: 'masonry',
     color: '#8a8890', roof: '#5a5060', desc: 'A warm stone house with three beds. It will not burn.',
+  },
+  temple: {
+    name: 'Temple', w: 3, h: 3, cost: { stone: 70, wood: 30 }, work: 1300, worship: true, worshipMult: 1.6, flammable: false, light: 5, era: 1,
+    color: '#c8c0a8', roof: '#e0d0a0', desc: 'A pillared temple of dressed stone. Worship here swells your Favor far more than at a shrine.',
+  },
+  greattemple: {
+    name: 'Great Temple', w: 4, h: 4, cost: { stone: 160, wood: 60, iron: 20 }, work: 3600, worship: true, worshipMult: 2.5, flammable: false, light: 8, era: 2, wonder: true,
+    color: '#e0d8c0', roof: '#f0d070', desc: 'A wonder of the age, raised to the Director. It takes many hands and many days, and its worship is mighty.',
   },
   grave: {
     name: 'Grave', w: 1, h: 1, cost: {}, work: 50, flammable: false, color: '#5a5048', desc: 'Here lies a settler.',
@@ -213,7 +221,7 @@ export const BIOMES = {
   },
   arid: {
     name: 'Arid steppe', icon: '☼', temp: [5, 9, 6, 7], rain: 0.35, elev: 0, moist: -0.16, trees: 0.35, fish: 0.6,
-    animals: { deer: 0.8, boar: 1.2, wolf: 0.7 }, drought: 3, flood: 0.6, tornado: 2, locusts: 2.5, disease: 0.8,
+    animals: { deer: 0.8, boar: 1.2, wolf: 0.7 }, drought: 2.2, flood: 0.6, tornado: 2, locusts: 2, disease: 0.8,
     start: { grain: 20 },
     desc: 'Hot, dry and open. Winters are gentle, but droughts, dust devils and locusts haunt every harvest.',
   },

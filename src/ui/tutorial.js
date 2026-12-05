@@ -67,6 +67,18 @@ export const STEPS = [
     log: (e) => /^Market day/.test(e.text),
   },
   {
+    id: 'heirloom',
+    title: 'Heirlooms',
+    text: 'When a renowned settler dies, their best gear becomes a named heirloom and passes to their children. See the families, their deeds and the year-by-year history under <b>Chronicle → History</b>.',
+    log: (e) => /now carries/.test(e.text),
+  },
+  {
+    id: 'exodus',
+    title: 'A daughter village',
+    text: 'Some settlers have left to found a village of their own. It is now a neighbour in the <b>World</b> tab, friendly or bitter depending on how they parted.',
+    log: (e) => /set out to found/.test(e.text),
+  },
+  {
     id: 'tech',
     title: 'Knowledge',
     text: 'Settlers research at the desk on their own. Open the <b>Tech</b> tab (<kbd>T</kbd>) to choose what they study next and lead them through the ages.',

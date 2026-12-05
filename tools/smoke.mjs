@@ -20,7 +20,8 @@ const server = createServer(async (req, res) => {
     res.writeHead(200, { 'content-type': TYPES[extname(path)] ?? 'application/octet-stream' });
     res.end(body);
   } catch {
-    res.writeHead(404);
+    // version.json exists only in the hosted build; the updater expects a quiet miss locally.
+    res.writeHead(path.endsWith('version.json') ? 204 : 404);
     res.end();
   }
 });

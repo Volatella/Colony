@@ -7,6 +7,7 @@ import { saveToSlot } from './ui/storage.js';
 import { SPECIES } from './sim/defs.js';
 import { SoundEngine } from './ui/audio.js';
 import { Tutorial } from './ui/tutorial.js';
+import { startUpdateWatcher } from './ui/updater.js';
 
 const SPEEDS = [0, 20, 60, 180, 480]; // ticks (game minutes) per real second
 const canvas = document.getElementById('view');
@@ -26,6 +27,7 @@ const game = {
   },
   newGame(opts) {
     this.sim = new Simulation(opts);
+    this.started = true;
     this.renderer.setSim(this.sim);
     this.renderer.selected = null;
     this.renderer.targeting = null;
@@ -37,6 +39,7 @@ const game = {
   },
   loadGame(json) {
     this.sim = Simulation.fromSave(json);
+    this.started = true;
     this.renderer.setSim(this.sim);
     this.renderer.selected = null;
     this.renderer.targeting = null;
@@ -248,3 +251,8 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 window.game = game;
+
+// On the hosted build, offer to autosave and reload when a new version is deployed.
+startUpdateWatcher(() => {
+  if (game.started) saveToSlot('auto', game.sim);
+});

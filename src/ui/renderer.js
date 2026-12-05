@@ -223,6 +223,15 @@ export class Renderer {
       g.fillStyle = 'rgba(40,25,10,0.5)';
       for (let k = 2; k < TILE; k += 4) g.fillRect(x * TILE, y * TILE + k, TILE, 1);
     }
+    if (world.irrigated?.[i]) {
+      // a water channel along the edge of the field row
+      g.fillStyle = 'rgba(30,20,10,0.6)';
+      g.fillRect(x * TILE, y * TILE + TILE - 4, TILE, 4);
+      g.fillStyle = 'rgba(80,140,190,0.9)';
+      g.fillRect(x * TILE, y * TILE + TILE - 3, TILE, 2);
+      g.fillStyle = 'rgba(200,230,250,0.5)';
+      g.fillRect(x * TILE + ((h >> 3) % 10), y * TILE + TILE - 3, 3, 1);
+    }
   }
 
   refreshTerrain() {
@@ -715,6 +724,86 @@ export class Renderer {
           g.fillRect(X + 5, Y + 1, Wd - 10, 3);
           break;
         }
+        case 'pen': {
+          // trodden earth inside a split-rail fence
+          g.fillStyle = 'rgba(120,96,60,0.28)';
+          g.fillRect(X, Y, Wd, Ht);
+          g.strokeStyle = '#8a6a40';
+          g.lineWidth = 1.2;
+          g.strokeRect(X + 1, Y + 1, Wd - 2, Ht - 2);
+          g.strokeStyle = 'rgba(110,84,50,0.8)';
+          g.lineWidth = 0.7;
+          g.strokeRect(X + 2.5, Y + 2.5, Wd - 5, Ht - 5);
+          g.fillStyle = '#5a4428';
+          for (let k = 0; k <= Wd; k += 8) {
+            g.fillRect(X + Math.min(k, Wd - 2), Y, 2, 2);
+            g.fillRect(X + Math.min(k, Wd - 2), Y + Ht - 2, 2, 2);
+          }
+          for (let k = 8; k < Ht; k += 8) {
+            g.fillRect(X, Y + k, 2, 2);
+            g.fillRect(X + Wd - 2, Y + k, 2, 2);
+          }
+          // a gate, a trough and any eggs waiting to be gathered
+          g.fillStyle = 'rgba(120,96,60,0.9)';
+          g.fillRect(X + Wd / 2 - 3, Y + Ht - 2, 6, 2);
+          g.fillStyle = '#6a5034';
+          g.fillRect(X + 4, Y + 4, 8, 3);
+          g.fillStyle = '#6aa0c8';
+          g.fillRect(X + 5, Y + 4.5, 6, 1.5);
+          g.fillStyle = '#f4ecd8';
+          for (let k = 0; k < Math.min(6, b.eggs ?? 0); k++) g.fillRect(X + Wd - 6 - (k % 3) * 2.5, Y + 4 + Math.floor(k / 3) * 2.5, 1.6, 2);
+          break;
+        }
+        case 'market': {
+          // striped awnings over trestle stalls
+          g.fillStyle = 'rgba(0,0,0,0.3)';
+          g.fillRect(X + 2, Y + 3, Wd, Ht);
+          g.fillStyle = '#6a5034';
+          g.fillRect(X, Y + Ht / 2, Wd, Ht / 2);
+          const stalls = Math.max(2, Math.round(Wd / 16));
+          const sw = Wd / stalls;
+          for (let k = 0; k < stalls; k++) {
+            const ax = X + k * sw;
+            for (let st = 0; st < 4; st++) {
+              g.fillStyle = st % 2 ? '#f0e4c8' : k % 2 ? '#3a6aa8' : '#b04a3a';
+              g.fillRect(ax + 1 + (st * (sw - 2)) / 4, Y + 1, (sw - 2) / 4 + 0.5, Ht / 2);
+            }
+            const goods = ['#e0c060', '#c06060', '#98c878', '#d8d0e0'];
+            for (let gk = 0; gk < 3; gk++) {
+              g.fillStyle = goods[(k + gk) % 4];
+              g.fillRect(ax + 3 + gk * 4, Y + Ht / 2 + 3, 3, 2);
+            }
+          }
+          g.fillStyle = '#d8dce8';
+          g.beginPath();
+          g.arc(X + Wd - 5, Y + Ht - 4, 1.6, 0, Math.PI * 2);
+          g.fill();
+          break;
+        }
+        case 'loom': {
+          g.fillStyle = 'rgba(0,0,0,0.3)';
+          g.fillRect(X + 2, Y + 3, Wd, Ht);
+          g.fillStyle = d.color;
+          g.fillRect(X, Y, Wd, Ht);
+          g.fillStyle = d.roof;
+          g.fillRect(X + 1, Y + 1, Wd - 2, Ht / 2 - 1);
+          g.fillStyle = shade(d.roof, -25);
+          g.fillRect(X + 1, Y + Ht / 2, Wd - 2, Ht / 2 - 4);
+          // the loom frame and a bolt of cloth by the door
+          g.strokeStyle = '#e0d4b8';
+          g.lineWidth = 0.6;
+          for (let k = 4; k < Wd - 3; k += 2) {
+            g.beginPath();
+            g.moveTo(X + k, Y + 3);
+            g.lineTo(X + k, Y + Ht / 2 - 1);
+            g.stroke();
+          }
+          g.fillStyle = '#d8d0e0';
+          g.fillRect(X + 3, Y + Ht - 6, 6, 3);
+          g.fillStyle = '#3a2614';
+          g.fillRect(X + Wd / 2 + 2, Y + Ht - 4, 4, 4);
+          break;
+        }
         default: {
           // generic house: walls with a pitched roof seen from above
           g.fillStyle = 'rgba(0,0,0,0.3)';
@@ -972,6 +1061,27 @@ export class Renderer {
       g.restore();
       return;
     }
+    if (p.species === 'chicken') {
+      const peck = Math.sin(this.time * 6 + p.id) > 0.7 ? 1.5 : 0;
+      g.fillStyle = 'rgba(0,0,0,0.25)';
+      g.beginPath();
+      g.ellipse(x, y + 4, 3, 1.2, 0, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = col;
+      g.beginPath();
+      g.ellipse(x, y + 1, 3, 2.4, 0, 0, Math.PI * 2);
+      g.fill();
+      g.beginPath();
+      g.arc(x + 2.5 * dir, y - 1 + peck, 1.6, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#d83a2a';
+      g.fillRect(x + 2.2 * dir, y - 3 + peck, 1.2, 1);
+      g.fillStyle = '#e8a030';
+      g.fillRect(x + 3.8 * dir, y - 1 + peck, 1.2, 0.8);
+      g.fillRect(x - 1, y + 3, 0.7, 1.5);
+      g.fillRect(x + 0.5, y + 3, 0.7, 1.5);
+      return;
+    }
     if (sp.mythic) {
       g.save();
       g.translate(x, y);
@@ -1009,6 +1119,20 @@ export class Renderer {
     } else if (p.species === 'boar') {
       g.fillStyle = '#eee';
       g.fillRect(x + 7 * dir - 0.5, y - 1.5, 1.5, 1);
+    } else if (p.species === 'goat') {
+      g.strokeStyle = '#6a6058';
+      g.lineWidth = 0.8;
+      g.beginPath();
+      g.moveTo(x + 5 * dir, y - 4);
+      g.quadraticCurveTo(x + 3 * dir, y - 7, x + 2 * dir, y - 5);
+      g.stroke();
+      g.fillStyle = '#e8e0d0';
+      g.fillRect(x + 6 * dir - 0.5, y, 1, 1.5);
+    }
+    // a collar marks the colony's own animals
+    if (p.tamed) {
+      g.fillStyle = p.species === 'wolf' ? '#c03838' : '#3a78c0';
+      g.fillRect(x + 3 * dir - 1, y - 2, 2, 2);
     }
     if (p.manhunter) {
       g.fillStyle = '#ff3030';

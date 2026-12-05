@@ -1,10 +1,11 @@
 // The colony's own mind: what it needs and what it decides to build. The Director never controls this directly.
 import { knows, ensureProject, eraOf } from './tech.js';
 import { CROP_IDS } from './world.js';
-import { BUILDINGS, P, TERRAIN, RAW_FOOD } from './defs.js';
+import { BUILDINGS, P, TERRAIN, RAW_FOOD, T } from './defs.js';
 import { cheb } from './jobs.js';
 import { bedsFor } from './pawn.js';
 import { an } from './text.js';
+import { husbandryNeeds, wantPen } from './husbandry.js';
 
 export function updateColonyNeeds(sim) {
   const { world } = sim;
@@ -61,6 +62,8 @@ export function updateColonyNeeds(sim) {
   const weaponsOwned = world.inventory.weapons + adults.filter((p) => p.gear.weapon).length;
   const bowsOwned = (world.inventory.bows ?? 0) + adults.filter((p) => p.gear.bow).length;
   const coatsOwned = (world.inventory.parkas ?? 0) + adults.filter((p) => p.gear.coat).length;
+  const clothesOwned = (world.inventory.tunics ?? 0) + adults.filter((p) => p.gear.clothes).length;
+  const wantClothes = clothesOwned < adults.length && (world.inventory.cloth ?? 0) >= 2;
   const wantCoats = knows(sim, 'tailoring') && coatsOwned < cols.length && (world.inventory.hides ?? 0) >= 4;
   c.craftWant = null;
   if (hasShop) {
@@ -69,6 +72,7 @@ export function updateColonyNeeds(sim) {
     else if (weaponsOwned < Math.ceil(adults.length * 0.6) && world.inventory.stone >= 3 && world.inventory.wood >= 5) c.craftWant = 'weapons';
     else if ((sim.stats.raids ?? 0) > 0 && bowsOwned < Math.ceil(adults.length * 0.4) && world.inventory.wood >= 20) c.craftWant = 'bows';
     else if (wantCoats) c.craftWant = 'parkas';
+    else if (wantClothes) c.craftWant = 'tunics';
   }
   // economy and knowledge
   c.hearthLit = knows(sim, 'hearth') && world.inventory.wood > 0;
@@ -81,6 +85,7 @@ export function updateColonyNeeds(sim) {
   const moods = cols.filter((p) => !p.child);
   c.avgMood = moods.length ? moods.reduce((s, p) => s + p.mood, 0) / moods.length : 50;
   c.beds = bedsFor(world);
+  husbandryNeeds(sim);
 }
 
 /** Choose and place a new project. Called every few game hours. */
@@ -96,9 +101,12 @@ export function planProjects(sim) {
 
   // farms are zones, not construction, so they don't count toward the site limit
   const wantFarm = Math.min(200, c.pop * 12);
-  if (c.farmTiles < wantFarm && sim.season !== 3) designateFarm(sim, 'grain');
+  // millet laughs at the drought, so the steppe sows it in place of grain
+  const staple = knows(sim, 'cabbage') && (sim.options.biome === 'arid' || sim.farmTilesOf('millet') > 0) ? 'millet' : 'grain';
+  if (c.farmTiles < wantFarm && sim.season !== 3) designateFarm(sim, staple);
   else if (c.pop >= 4 && !sim.farmTilesOf('herbs') && sim.season !== 3) designateFarm(sim, 'herbs', 3, 3);
-  else if (knows(sim, 'cabbage') && sim.farmTilesOf('cabbage') < Math.min(40, c.pop * 4)) designateFarm(sim, 'cabbage', 4, 3);
+  else if (knows(sim, 'cabbage') && sim.options.biome !== 'arid' && sim.farmTilesOf('cabbage') < Math.min(40, c.pop * 4)) designateFarm(sim, 'cabbage', 4, 3);
+  else if (knows(sim, 'weaving') && c.pop >= 4 && sim.farmTilesOf('flax') < Math.min(24, c.pop * 2) && sim.season !== 3) designateFarm(sim, 'flax', 4, 3);
 
   // a full yard chokes everything (nothing can be mined or stored); a new one costs nothing
   if (world.storageFree() < 25 && has('stockpile') < 4) return place(sim, 'stockpile', 0);
@@ -127,6 +135,10 @@ export function planProjects(sim) {
   if (knows(sim, 'bronze') && !has('smithy')) return place(sim, 'smithy', 5);
   if (knows(sim, 'tavern') && !has('tavern') && c.pop >= 5) return place(sim, 'tavern', 6);
   if (knows(sim, 'masonry') && beds < c.pop + 2 && world.inventory.stone >= 30) return place(sim, 'house', 3);
+  // husbandry, cloth and trade
+  if (wantPen(sim)) return place(sim, 'pen', 6);
+  if (knows(sim, 'weaving') && !has('loom') && c.pop >= 4) return place(sim, 'loom', 6);
+  if (knows(sim, 'trade') && !has('market') && c.pop >= 4) return place(sim, 'market', 6);
   // defences, once the colony has learned that raiders come
   if ((sim.stats.raids ?? 0) > 0 && c.pop >= 4) {
     if (!has('watchtower') && world.inventory.wood >= 25) return placeTower(sim);
@@ -231,6 +243,7 @@ function designateFarm(sim, crop, fw = 5, fh = 4) {
   const { world } = sim;
   const { x: cx, y: cy } = world.center;
   const cropId = CROP_IDS.indexOf(crop);
+  const nearWater = knows(sim, 'irrigation') || sim.options.biome === 'arid';
   let best = null, bestScore = -Infinity;
   for (let k = 0; k < 160; k++) {
     const r = 4 + Math.floor(k / 8);
@@ -245,6 +258,7 @@ function designateFarm(sim, crop, fw = 5, fh = 4) {
           const t = world.terrain[i];
           if (!TERRAIN[t].buildable || world.buildingAt[i] >= 0 || world.farm[i]) ok = false;
           score += TERRAIN[t].fert;
+          if (nearWater && sim.world.irrigated && nearWaterAt(world, xx, yy)) score += 0.1;
           if (world.plant[i] === P.TREE) score -= 0.5;
         } else if (world.buildingAt[i] >= 0) ok = false;
       }
@@ -286,3 +300,14 @@ export function chooseGraveyard(sim) {
   return { x: cx + 12, y: cy + 8 };
 }
 
+
+/** Water within three tiles: a field there can be irrigated quickly. */
+function nearWaterAt(world, x, y) {
+  for (let dy = -3; dy <= 3; dy++) {
+    for (let dx = -3; dx <= 3; dx++) {
+      if (!world.inBounds(x + dx, y + dy)) continue;
+      if (world.terrain[world.idx(x + dx, y + dy)] <= T.WATER) return true;
+    }
+  }
+  return false;
+}

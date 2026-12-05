@@ -123,7 +123,7 @@ function updateHoverTip(e, r) {
   let text = '';
   if (pick?.pawn) {
     const p = game.sim.world.getPawn(pick.pawn);
-    if (p) text = p.kind === 'animal' ? `${SPECIES[p.species].name}${p.manhunter ? ' (manhunting)' : ''}` : `${p.name} — ${p.downed ? 'downed' : p.job?.label ?? 'idle'}`;
+    if (p) text = p.kind === 'animal' ? `${p.tamed && p.species === 'wolf' ? 'Guard dog' : SPECIES[p.species].name}${p.tamed ? ' (tame)' : ''}${p.manhunter ? ' (manhunting)' : ''}` : `${p.name} — ${p.downed ? 'downed' : p.job?.label ?? 'idle'}`;
   } else if (pick?.building) {
     const b = game.sim.world.buildings.get(pick.building);
     if (b) text = b.type === 'grave' ? `Grave of ${b.epitaph}` : `${b.type[0].toUpperCase() + b.type.slice(1)}${b.built ? '' : ' (under construction)'}`;

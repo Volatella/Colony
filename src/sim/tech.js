@@ -11,12 +11,15 @@ export const TECHS = [
   { id: 'hearth', era: 0, cost: 60, name: 'Hearths', icon: '♨', desc: 'Huts get fire pits. Shelters are much warmer, burning a little wood each cold day.' },
   { id: 'tailoring', era: 0, cost: 70, name: 'Tailoring', icon: '✂', desc: 'Hides from the hunt are sewn into fur parkas that keep out the cold.' },
   { id: 'fishing', era: 0, cost: 50, name: 'Fishing', icon: '≋', desc: 'Settlers fish from the shore: food that does not depend on the harvest.' },
-  { id: 'cabbage', era: 0, cost: 55, name: 'Hardy Crops', icon: '❀', desc: 'Cabbages: a quick crop that shrugs off frost and grows in the cold.' },
+  { id: 'cabbage', era: 0, cost: 55, name: 'Hardy Crops', icon: '❀', desc: 'Cabbages that shrug off frost, and millet that thrives in heat and drought.' },
   // ---- bronze
   { id: 'baking', era: 1, cost: 120, name: 'Milling & Baking', icon: '◍', desc: 'A bakery turns grain into bread: more food from every harvest, and it keeps.' },
   { id: 'wells', era: 1, cost: 90, name: 'Wells', icon: '◎', desc: 'Wells water the fields in drought and put out fires faster.' },
   { id: 'tavern', era: 1, cost: 100, name: 'Brewing', icon: '♣', desc: 'A tavern where settlers drink, sing and make friends.' },
   { id: 'bronze', era: 1, cost: 130, name: 'Bronze Working', icon: '⚒', desc: 'A smithy crafts tools, spears and bows twice as fast.' },
+  { id: 'weaving', era: 1, cost: 90, name: 'Weaving', icon: '⌇', desc: 'Flax fields and a loom: cloth for fine clothes that lift the spirits and keep off the chill.' },
+  { id: 'irrigation', era: 1, cost: 100, name: 'Irrigation', icon: '≈', desc: 'Ditches carry water from rivers and wells to the fields. Irrigated crops ignore drought and grow faster.' },
+  { id: 'trade', era: 1, cost: 110, name: 'Coinage & Trade', icon: '⚖', desc: 'A market stall: surplus is sold for silver on market days, silver buys what is lacking, and caravans pay better.' },
   // ---- iron
   { id: 'iron', era: 2, cost: 200, name: 'Iron Working', icon: '⚔', desc: 'Iron tools and blades: tools speed work more, spears cut deeper.' },
   { id: 'medicine', era: 2, cost: 180, name: 'Herbal Medicine', icon: '✚', desc: 'Better doctoring: wounds are tended far more skilfully, disease is beaten sooner.' },
@@ -62,6 +65,9 @@ function colonyChoice(sim) {
     if (t.id === 'medicine') s += (c.needsTending ?? 0) * 3;
     if (t.id === 'bronze' || t.id === 'iron') s += (sim.stats.raids ?? 0) > 1 ? 5 : 1;
     if (t.id === 'tavern') s += (c.avgMood ?? 50) < 45 ? 6 : 1;
+    if (t.id === 'irrigation') s += sim.options?.biome === 'arid' ? 9 : sim.env?.conditions?.some((x) => x.type === 'drought') ? 6 : 0;
+    if (t.id === 'trade') s += (sim.world?.storedTotal() ?? 0) > (sim.world?.storageCapacity() ?? 1) * 0.6 ? 4 : 1;
+    if (t.id === 'weaving') s += (c.avgMood ?? 50) < 50 ? 3 : 1;
     return s;
   };
   return opts.sort((a, b) => score(b) - score(a))[0];

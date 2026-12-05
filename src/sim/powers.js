@@ -212,11 +212,12 @@ export const POWERS = [
   },
   {
     id: 'herd', name: 'Call the Herd', icon: '♞', cat: 'nature', cost: 10, target: 'tile', kind: 'neutral',
-    desc: 'Draw a herd of deer (or wild boar) to this spot.',
+    desc: 'Draw a herd of deer, wild goats or boar to this spot. Goats can be tamed.',
     apply(sim, { tile }) {
       const { world } = sim;
       if (!world.passable(tile)) return 'Choose open ground.';
-      const n = sim.spawnAnimals(sim.rng.chance(0.75) ? 'deer' : 'boar', sim.rng.int(4, 7), world.tx(tile), world.ty(tile));
+      const r = sim.rng.next();
+      const n = sim.spawnAnimals(r < 0.6 ? 'deer' : r < 0.82 ? 'goat' : 'boar', sim.rng.int(4, 7), world.tx(tile), world.ty(tile));
       sim.log(`A herd of ${n} animals wanders in.`, 'divine');
     },
   },

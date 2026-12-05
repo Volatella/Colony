@@ -116,6 +116,7 @@ test('locusts devour crops and rats gnaw at the stores', () => {
   const { world } = sim;
   const c = world.center;
   let planted = 0;
+  const mine = [];
   for (let dy = 6; dy < 10; dy++) {
     for (let dx = -2; dx < 3; dx++) {
       const i = world.idx(c.x + dx, c.y + dy);
@@ -123,6 +124,7 @@ test('locusts devour crops and rats gnaw at the stores', () => {
       world.farm[i] = 1;
       world.setPlant(i, P.CROP, 0.6);
       sim.farmTiles.add(i);
+      mine.push(i);
       planted++;
     }
   }
@@ -131,7 +133,8 @@ test('locusts devour crops and rats gnaw at the stores', () => {
   sim.env.weather = 'clear';
   sim.env.weatherUntil = sim.tick + 1e6;
   run(sim, 4 * TICKS_PER_HOUR);
-  const left = [...sim.farmTiles].filter((i) => world.plant[i] === P.CROP).length;
+  // only the tiles planted here: the settlers may sow fields of their own meanwhile
+  const left = mine.filter((i) => world.plant[i] === P.CROP).length;
   assert.ok(left < planted, 'crops were eaten');
   const food = world.foodStock();
   const n = startRats(sim, 6);

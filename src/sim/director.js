@@ -212,6 +212,9 @@ export const ACHIEVEMENTS = [
   { id: 'shepherd', name: 'The Gentle Hand', icon: '♥', desc: 'Spend 300 Favor on miracles without a single act of wrath.', check: (s) => s.director.grace >= 300 && s.director.wrath === 0 },
   { id: 'ashes', name: 'Ashes', icon: '✝', desc: 'A colony dies out.', check: (s) => s.world.colonists().length === 0 && s.day > 0 },
   { id: 'victory', name: 'Fulfilled', icon: '♛', desc: 'Win any scenario.', check: (s) => s.goal?.status === 'won' },
+  { id: 'herder', name: 'Good Shepherds', icon: '♈', desc: 'The colony keeps twelve head of livestock.', check: (s) => s.world.pawns.filter((a) => a.tamed && !a.dead && !a.left && a.species !== 'wolf').length >= 12 },
+  { id: 'merchant', name: 'Merchant Princes', icon: '⚖', desc: 'Earn 1000 silver at the market.', check: (s) => (s.stats.silverEarned ?? 0) >= 1000 },
+  { id: 'green', name: 'Water in the Desert', icon: '≈', desc: 'Irrigate fifty field tiles on the arid steppe.', check: (s) => s.options.biome === 'arid' && (s.stats.ditches ?? 0) >= 50 },
 ];
 
 export function newAchievements(sim, unlocked) {

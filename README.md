@@ -70,8 +70,13 @@ browsers block ES modules on `file://`.)
   expand your Favor, and devout settlers raise temples and, in time, a Great Temple.
 - **Scenarios and achievements**: play freely, or take on The Shepherd (twenty settlers in the
   Iron Age), Ascension (a Great Temple and fervent faith), The Adversary (ruin them without
-  striking anyone down) or Exodus (three winters in the frozen north). Fifteen achievements
+  striking anyone down) or Exodus (three winters in the frozen north). Eighteen achievements
   carry over between games.
+- **Husbandry and trade**: settlers tame wild goats and wolves. Penned goats and chickens give
+  milk and eggs, breed in summer and need fodder in winter, and a tamed wolf becomes a guard
+  dog. Flax is woven into cloth and sewn into fine clothes. A market stall sells surplus for
+  silver on market day, and irrigation ditches and hardy millet let fields survive the
+  drought.
 - **Sound and seasons**: procedural audio with no asset files (wind, rain, birdsong, crickets,
   and cues for births, deaths, raids and every power). Trees blossom, turn gold and lose their
   leaves, chimneys smoke on cold evenings and buildings rise from scaffolding.

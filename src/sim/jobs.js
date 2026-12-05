@@ -177,7 +177,7 @@ export function makeJob(type, label, toils, extra = {}) {
 // ------------------------------------------------------------------ job builders
 // Each returns a job or null. They may reserve things; the reservations are released when the job ends.
 
-function takeFromStorageToils(sim, p, storage, type, qty, after) {
+export function takeFromStorageToils(sim, p, storage, type, qty, after) {
   const { world } = sim;
   return [
     { k: 'goto', tile: world.entrance(storage), adj: true },
@@ -678,11 +678,11 @@ export function jobCraft(sim, p) {
   const want = sim.colony.craftWant;
   if (!want) return null;
   // the smithy is preferred for metalwork; parkas are sewn in the workshop
-  const smithable = want !== 'parkas';
+  const smithable = want !== 'parkas' && want !== 'tunics';
   const shop = (smithable && nearestBuilding(world, p, (b) => b.built && BUILDINGS[b.type].smith && !world.isReserved('craft:' + b.id, p.id))) ||
     nearestBuilding(world, p, (b) => b.built && BUILDINGS[b.type].craft && !BUILDINGS[b.type].smith && !world.isReserved('craft:' + b.id, p.id));
   if (!shop) return null;
-  const recipe = want === 'tools' ? { wood: 6, iron: 3 } : want === 'bows' ? { wood: 8 } : want === 'parkas' ? { hides: 4 } : { wood: 5, stone: 3 };
+  const recipe = want === 'tools' ? { wood: 6, iron: 3 } : want === 'bows' ? { wood: 8 } : want === 'parkas' ? { hides: 4 } : want === 'tunics' ? { cloth: 2 } : { wood: 5, stone: 3 };
   const speed = BUILDINGS[shop.type].smith ? 2 : 1;
   for (const k in recipe) if (world.inventory[k] < recipe[k]) return null;
   const storage = nearestStorage(world, p);
@@ -710,7 +710,7 @@ export function jobCraft(sim, p) {
 
 export function jobEquip(sim, p) {
   const { world } = sim;
-  const want = !p.gear.tool && world.inventory.tools > 0 ? 'tools' : !p.gear.coat && world.inventory.parkas > 0 ? 'parkas' : !p.gear.weapon && world.inventory.weapons > 0 ? 'weapons' : !p.gear.bow && world.inventory.bows > 0 && p.skills.combat >= 3 ? 'bows' : null;
+  const want = !p.gear.tool && world.inventory.tools > 0 ? 'tools' : !p.gear.coat && world.inventory.parkas > 0 ? 'parkas' : !p.gear.weapon && world.inventory.weapons > 0 ? 'weapons' : !p.gear.bow && world.inventory.bows > 0 && p.skills.combat >= 3 ? 'bows' : !p.gear.clothes && world.inventory.tunics > 0 ? 'tunics' : null;
   if (!want) return null;
   const storage = nearestStorage(world, p);
   if (!storage) return null;
@@ -724,6 +724,7 @@ export function jobEquip(sim, p) {
         if (want === 'tools') p.gear.tool = true;
         else if (want === 'bows') p.gear.bow = true;
         else if (want === 'parkas') p.gear.coat = true;
+        else if (want === 'tunics') p.gear.clothes = true;
         else p.gear.weapon = true;
       },
     },

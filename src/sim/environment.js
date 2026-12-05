@@ -162,8 +162,11 @@ function growPlants(sim) {
     if (world.growth[i] >= 1) continue;
     const fert = TERRAIN[world.terrain[i]].fert || 0.3;
     const bless = world.blessed.has(i) ? 1.6 : 1;
-    const drought = droughtOn ? (wells ? 0.75 : 0.3) : 1;
-    world.growth[i] = Math.min(1, world.growth[i] + (10 * fert * (hardy ? hardyF : tempF) * (1 + rain * 0.25) * fertile * drought * bless) / (crop.days * TICKS_PER_DAY));
+    // irrigated fields drink from the ditches; millet barely notices a drought
+    const wet = world.irrigated[i];
+    const drought = droughtOn ? (wet ? 1 : crop.dry ? 0.85 : wells ? 0.75 : 0.3) : 1;
+    const tf = hardy ? hardyF : crop.dry && temp > 36 ? 1 : tempF;
+    world.growth[i] = Math.min(1, world.growth[i] + (10 * fert * tf * (1 + rain * 0.25) * fertile * drought * bless * (wet ? 1.15 : 1)) / (crop.days * TICKS_PER_DAY));
   }
   if (frostKilled > 3 && sim.tick - (sim.lastFrostLog ?? -1e9) > TICKS_PER_DAY) {
     sim.lastFrostLog = sim.tick;

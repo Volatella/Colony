@@ -359,7 +359,15 @@ export class UI {
     const p = sim.world.getPawn(id);
     if (!p) return '<p class="muted">Gone.</p>';
     if (p.kind === 'animal') {
+      let tame = '';
+      if (p.tamed) {
+        const by = p.tamedBy ? sim.world.getPawn(p.tamedBy) : null;
+        const role = p.species === 'wolf' ? 'Guard dog: fights raiders, manhunters and wild wolves near the colony.' :
+          p.species === 'goat' ? `Gives milk each day it is fed${p.produce ? ` (${p.produce} waiting to be milked)` : ''}.` : 'Lays eggs in the pen each day it is fed.';
+        tame = `<div class="small"><span class="pos">Tame</span>${by ? ` · tamed by ${esc(by.first)}` : ''}${p.fed === false ? ' · <span class="neg">hungry, gives nothing</span>' : ''}</div><div class="small muted">${role}</div>`;
+      } else if (SPECIES[p.species]?.tamable) tame = '<div class="small muted">Wild. A settler with a way with animals could tame it.</div>';
       return `<h2>${esc(p.name)}</h2><div class="sub">${p.manhunter ? '<span class="neg">Manhunting</span> · ' : ''}${p.dead ? 'Dead' : esc(p.job?.label ?? 'Resting')}</div>
+        ${tame}
         ${this.meter('Health', p.hp / p.maxHp, '#6c4', Math.round(p.hp))}
         ${this.meter('Hunger', p.needs.food, '#e0a040')}
         <div class="actions">${['smite', 'bless'].map((a) => this.actionBtn(a, p)).join('')}</div>`;
@@ -374,7 +382,7 @@ export class UI {
     if (p.dead) return html + `<p class="muted">Died of ${esc(p.deathCause)} on ${esc(sim.dateString(p.deathTick))}.</p><p class="muted small">Use Resurrection on their body or grave to bring them back.</p>`;
     html += `<div><b>${p.mental ? `<span class="neg">${esc(p.job?.label ?? 'Mental break')}</span>` : esc(p.job?.label ?? 'Idle')}</b>${p.carry ? ` <span class="muted">(carrying ${p.carry.qty} ${esc(ITEMS[p.carry.type].name.toLowerCase())})</span>` : ''}</div>`;
     html += `<div class="traits">${p.traits.map((t) => `<span class="trait" data-tip="${esc(TRAITS[t].desc)}">${esc(TRAITS[t].name)}</span>`).join('')}
-      ${p.gear.tool ? '<span class="trait" data-tip="Works 30% faster">Tools</span>' : ''}${p.gear.weapon ? '<span class="trait" data-tip="Deals far more damage in a fight">Spear</span>' : ''}${p.gear.bow ? '<span class="trait" data-tip="Shoots at range">Bow</span>' : ''}${p.gear.coat ? '<span class="trait" data-tip="Keeps out the cold (+14°)">Parka</span>' : ''}</div>`;
+      ${p.gear.tool ? '<span class="trait" data-tip="Works 30% faster">Tools</span>' : ''}${p.gear.weapon ? '<span class="trait" data-tip="Deals far more damage in a fight">Spear</span>' : ''}${p.gear.bow ? '<span class="trait" data-tip="Shoots at range">Bow</span>' : ''}${p.gear.coat ? '<span class="trait" data-tip="Keeps out the cold (+14°)">Parka</span>' : ''}${p.gear.clothes ? '<span class="trait" data-tip="Fine woven clothes: +4 mood, a little warmth">Fine clothes</span>' : ''}</div>`;
     if (p.prisoner) {
       const from = factionById(sim, p.prisoner.from);
       html += `<h4>Captivity</h4>${this.meter('Resistance', Math.min(1, p.prisoner.resistance / 100), '#ffc890', Math.max(0, Math.round(p.prisoner.resistance)))}
@@ -646,7 +654,9 @@ export class UI {
     const count = {};
     for (const p of world.pawns) if (p.kind === 'animal' && !p.dead && !p.left) count[p.species] = (count[p.species] ?? 0) + 1;
     html += '<h4>Wildlife</h4><div class="grid2 small">';
-    for (const k of ['deer', 'boar', 'wolf']) html += `<div>${esc(SPECIES[k].name)}</div><div>${count[k] ?? 0}</div>`;
+    const wildCount = {};
+    for (const p of world.pawns) if (p.kind === 'animal' && !p.dead && !p.left && !p.tamed) wildCount[p.species] = (wildCount[p.species] ?? 0) + 1;
+    for (const k of ['deer', 'boar', 'wolf', 'goat']) html += `<div>${esc(SPECIES[k].name)}</div><div>${wildCount[k] ?? 0}</div>`;
     html += '</div>';
     if ((count.deer ?? 0) < 4) html += '<div class="small neg">The herds have thinned. Game will be scarce until they recover.</div>';
     const legends = world.pawns.filter((p) => !p.dead && !p.left && SPECIES[p.species]?.mythic);
@@ -685,6 +695,19 @@ export class UI {
     html += `<h4>Stores (${world.storedTotal()}/${world.storageCapacity()})</h4><div class="grid2">`;
     for (const k in world.inventory) if (world.inventory[k] > 0) html += `<div>${esc(ITEMS[k].name)}</div><div>${world.inventory[k]}</div>`;
     html += `</div><div class="small muted">Food for ~${(c.foodDays ?? 0).toFixed(1)} days · ${c.farmTiles ?? 0} field tiles · ${c.beds ?? 0} beds</div>`;
+    // livestock and the economy
+    const herd = world.pawns.filter((a) => a.tamed && !a.dead && !a.left);
+    if (herd.length || world.buildingsOf('pen').length) {
+      const n = (sp) => herd.filter((a) => a.species === sp).length;
+      const cap = world.buildingsOf('pen').filter((b) => b.built).length * 8;
+      html += `<h4>Livestock (${n('goat') + n('chicken')}/${cap})</h4><div class="grid2 small">
+        <div>Goats</div><div>${n('goat')}</div><div>Chickens</div><div>${n('chicken')}</div><div>Guard dogs</div><div>${n('wolf')}</div></div>`;
+      const hungry = herd.filter((a) => a.fed === false).length;
+      if (hungry) html += `<div class="small neg">${hungry} animals went unfed: lay in grain or cabbage for the winter.</div>`;
+    }
+    if ((sim.stats.silverEarned ?? 0) > 0 || (sim.stats.ditches ?? 0) > 0) {
+      html += `<div class="small muted">${sim.stats.silverEarned ? `Silver earned at market: ${sim.stats.silverEarned}. ` : ''}${sim.stats.ditches ? `Irrigated field tiles: ${sim.stats.ditches}.` : ''}</div>`;
+    }
     if (sim.artifacts.length) {
       html += `<h4>Relics (${sim.artifacts.length})</h4>` + sim.artifacts.map((id) => {
         const a = ARTIFACTS[id];

@@ -23,6 +23,9 @@ export function updateColonyNeeds(sim) {
   c.corpses = world.corpses.filter((k) => !k.buried).length;
   c.needsFeeding = cols.filter((p) => (p.downed || (p.inBed && p.disease)) && p.needs.food < 0.4).length;
   c.downed = cols.filter((p) => p.downed && !p.inBed && !p.carriedBy).length;
+  if (sim.society?.commandment?.id === 'mercy' && !sim.raids.some((r) => !r.over)) {
+    c.downed += sim.world.pawns.filter((p) => p.faction === 'raiders' && p.kind === 'human' && p.downed && !p.dead && !p.inBed && !p.carriedBy).length;
+  }
   c.needsTending = cols.filter((p) => (p.bleeding > 0.05 || p.disease || p.injuries.some((i) => !i.tended) || p.downed) && (p.lastTended ?? -1e9) < sim.tick - 480).length;
   let ripe = 0, unsown = 0, farmTiles = 0;
   for (const i of sim.farmTiles) {
@@ -43,8 +46,10 @@ export function updateColonyNeeds(sim) {
   c.wantHunt = !full && c.foodDays < (winterSoon ? 10 : 5);
   const raw = RAW_FOOD.reduce((s, f) => s + world.inventory[f], 0);
   c.wantMeals = world.inventory.meal < Math.max(4, c.pop * 3) && raw >= 2;
-  c.woodTarget = woodNeed + 30 + c.pop * 6 + (winterSoon ? 30 : 0);
-  c.stoneTarget = stoneNeed + 15;
+  // building materials may never crowd food out of the stores
+  const cap = world.storageCapacity();
+  c.woodTarget = Math.min(woodNeed + 30 + c.pop * 6 + (winterSoon ? 30 : 0), Math.max(40, cap * 0.45));
+  c.stoneTarget = Math.min(stoneNeed + 15, Math.max(20, cap * 0.2));
   c.wantWood = !full && world.inventory.wood < c.woodTarget;
   c.wantStone = !full && world.inventory.stone < c.stoneTarget && (stoneNeed > 0 || world.inventory.stone < 15);
   const hasShop = world.buildingsOf('workshop').length > 0;

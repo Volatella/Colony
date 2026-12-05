@@ -40,6 +40,11 @@ browsers block ES modules on `file://`.)
   wolves, raiders and trade caravans.
 - **Faith and fear**: settlers react to your acts. Miracles build faith, wrath builds fear.
   Both feed your **Favor**, the power you spend. Shrines, prayer and prophets strengthen you.
+- **Society**: backstories, an elected leader, worship gatherings that swell your Favor,
+  seasonal feasts, and a fear-born cult of the Adversary that drains you and defiles shrines.
+- **Commandments**: lay one standing law on the colony — Honour the Dead, Abstain from Flesh,
+  Keep the Day of Rest, Show Mercy, Pray Each Day, Live in Peace. Kept, it builds faith;
+  broken, it brings guilt.
 - **30 Director powers** across Grace, Nature, Wrath and Fate — from Blessing, Manna and
   Resurrection to Meteor, Plague, Earthquake and Raiders, to Kindle Love, Sow Discord and Madness.
 - **Storytellers** (None, Gentle Muse, Balanced Fate, Cruel Ruin) that send events on their
@@ -49,6 +54,7 @@ browsers block ES modules on `file://`.)
 
 ```bash
 npm test          # headless simulation tests (Node 20+)
+npm run soak      # balance soak: several seeds for 40 days
 ```
 
 The simulation (`src/sim/`) has no DOM dependencies and runs headless; the browser layer is

@@ -48,6 +48,7 @@ export function serialize(sim) {
     colony: clone(sim.colony),
     director: clone(sim.director),
     storyteller: clone(sim.storyteller),
+    society: clone(sim.society),
     chronicle: sim.chronicle.slice(-400),
     farmTiles: [...sim.farmTiles],
     pendingMeteors: clone(sim.pendingMeteors),
@@ -93,6 +94,7 @@ export function restoreInto(sim, json) {
   sim.colony = d.colony;
   sim.director = d.director;
   sim.storyteller = d.storyteller;
+  if (d.society) sim.society = d.society;
   sim.chronicle = d.chronicle;
   sim.farmTiles = new Set(d.farmTiles);
   sim.pendingMeteors = d.pendingMeteors ?? [];

@@ -8,6 +8,7 @@ import {
   jobEquip, jobHunt, jobTend, jobRescue, jobBury, jobPray, jobRelax, jobWander, jobFirefight, jobFight, jobFlee, jobFeed, jobComfort,
 } from './jobs.js';
 import { an } from './text.js';
+import { gatheringCalls, jobAttend, isRestDay, hasCommandment, wantsToDesecrate, jobDesecrate } from './society.js';
 
 export function isHostileTo(a, b) {
   if (a.dead || b.dead || a.id === b.id) return false;
@@ -51,9 +52,9 @@ const WORK = [
   { key: 'tend', pri: 16, skill: 'medicine', when: (s) => s.colony.needsTending > 0, fn: jobTend },
   { key: 'harvest', pri: 12, skill: 'farming', when: (s) => s.colony.ripe > 0, fn: jobHarvest },
   { key: 'build', pri: 11, skill: 'construction', when: (s) => s.colony.sites > 0, fn: jobConstruct },
-  { key: 'bury', pri: 10, skill: 'construction', when: (s) => s.colony.corpses > 0, fn: jobBury },
+  { key: 'bury', pri: 10, skill: 'construction', when: (s) => s.colony.corpses > 0, fn: jobBury, honour: true },
   { key: 'cook', pri: 9, skill: 'cooking', when: (s) => s.colony.wantMeals, fn: jobCook },
-  { key: 'hunt', pri: 8, skill: 'combat', when: (s, p) => s.colony.wantHunt && !p.child && p.skills.combat >= 2, fn: jobHunt },
+  { key: 'hunt', pri: 8, skill: 'combat', when: (s, p) => s.colony.wantHunt && !p.child && p.skills.combat >= 2 && !hasCommandment(s, 'noMeat'), fn: jobHunt },
   { key: 'sow', pri: 8, skill: 'farming', when: (s) => s.colony.unsown > 0 && s.env.growing, fn: jobSow },
   { key: 'chop', pri: 7, skill: 'construction', when: (s) => s.colony.wantWood || s.world.marks.size > 0, fn: jobChop },
   { key: 'mine', pri: 6, skill: 'mining', when: (s) => s.colony.wantStone || s.colony.wantIron, fn: (s, p) => jobMine(s, p, s.colony.wantIron && !s.colony.wantStone) },
@@ -66,7 +67,7 @@ const WORK = [
 function workOrder(sim, p) {
   return WORK.map((w) => ({
     w,
-    score: w.pri + (w.skill ? (p.skills[w.skill] ?? 0) * 0.25 : 0) + sim.rng.next() * 3,
+    score: w.pri + (w.skill ? (p.skills[w.skill] ?? 0) * 0.25 : 0) + sim.rng.next() * 3 + (w.honour && hasCommandment(sim, 'honourDead') ? 8 : 0),
   })).sort((a, b) => b.score - a.score);
 }
 
@@ -102,6 +103,10 @@ export function chooseColonistJob(sim, p) {
     const j = jobEat(sim, p);
     if (j) return j;
   }
+  if (gatheringCalls(sim, p)) {
+    const j = jobAttend(sim, p);
+    if (j) return j;
+  }
   if (p.child) {
     if (p.needs.joy < 0.8 || sim.rng.chance(0.6)) return jobRelax(sim, p) ?? jobWander(sim, p, 6);
     return jobHaul(sim, p) ?? jobWander(sim, p, 6);
@@ -111,7 +116,19 @@ export function chooseColonistJob(sim, p) {
     const j = (p.faith > 40 && jobPray(sim, p)) || jobRelax(sim, p);
     if (j) return j;
   }
-  const lazy = hasTrait(p, 'lazy') && sim.rng.chance(0.25);
+  if (wantsToDesecrate(sim, p)) {
+    const j = jobDesecrate(sim, p);
+    if (j) {
+      p.lastDesecration = sim.tick;
+      return j;
+    }
+  }
+  if (hasCommandment(sim, 'devotion') && !p.cultist && (p.lastPrayed ?? -1e9) < sim.tick - 20 * TICKS_PER_HOUR) {
+    const j = jobPray(sim, p);
+    if (j) return j;
+  }
+  const restDay = isRestDay(sim) && !p.cultist;
+  const lazy = (hasTrait(p, 'lazy') && sim.rng.chance(0.25)) || (restDay && !sim.colony.fireNear && !sim.colony.downed && !sim.colony.needsFeeding);
   if (!lazy) {
     for (const { w } of workOrder(sim, p)) {
       if (!w.when(sim, p)) continue;

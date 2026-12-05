@@ -2,6 +2,7 @@
 import { TRAITS, TICKS_PER_DAY, DAYS_PER_SEASON, SKILLS } from './defs.js';
 import { addThought, changeOpinion, opinion, hasTrait, traitVal, makeChild, kill } from './pawn.js';
 import { cheb } from './jobs.js';
+import { assignBackstory, hasCommandment, breakCommandment } from './society.js';
 
 const CHAT_TOPICS = [
   'the weather', 'the harvest', 'old times', 'the Director', 'the stars', 'a strange dream', 'the stew', 'the wolves',
@@ -33,8 +34,10 @@ function interact(sim, p, o) {
   const { rng } = sim;
   const op = opinion(p, o);
   const abrasive = hasTrait(p, 'abrasive');
-  const insultChance = hasTrait(p, 'kind') ? 0 : (abrasive ? 0.22 : 0.03) + (op < -20 ? 0.2 : 0);
+  const peace = hasCommandment(sim, 'peace') && !p.cultist;
+  const insultChance = (hasTrait(p, 'kind') ? 0 : (abrasive ? 0.22 : 0.03) + (op < -20 ? 0.2 : 0)) * (peace ? 0.35 : 1);
   if (rng.chance(insultChance)) {
+    if (peace) breakCommandment(sim, p, 'insulting a neighbour');
     changeOpinion(o, p, -rng.int(5, 10));
     changeOpinion(p, o, -rng.int(0, 2));
     addThought(sim, o, 'insulted');
@@ -164,5 +167,6 @@ function comeOfAge(sim, p) {
   p.traits = [rng.pick(keys)];
   for (const s of SKILLS) p.skills[s] = Math.max(p.skills[s], rng.int(0, 5));
   p.skills[rng.pick(SKILLS)] += rng.int(3, 6);
+  assignBackstory(rng, p, false);
   sim.log(`${p.first} has come of age and joins the work of the colony.`, 'good', p.id);
 }

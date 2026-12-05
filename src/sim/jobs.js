@@ -1,5 +1,6 @@
 // Jobs are short scripts of "toils" (goto, work, act, attack) that a creature runs in order.
 import { BUILDINGS, ITEMS, RAW_FOOD, P, T, CROPS, TICKS_PER_HOUR } from './defs.js';
+import { hasCommandment, breakCommandment } from './society.js';
 import { findPath, isAdjacent } from './path.js';
 import { CROP_IDS } from './world.js';
 import { addThought, workSpeed, gainSkill, hasTrait, changeOpinion, traitVal } from './pawn.js';
@@ -200,7 +201,8 @@ export function jobEat(sim, p) {
     if (world.inventory.meal > 0) foodType = 'meal';
     else {
       let best = 0;
-      for (const f of RAW_FOOD) if (world.inventory[f] > best) {
+      const abstain = hasCommandment(sim, 'noMeat') && p.needs.food > 0.12 && !p.cultist;
+      for (const f of RAW_FOOD) if (world.inventory[f] > best && !(abstain && f === 'meat')) {
         best = world.inventory[f];
         foodType = f;
       }
@@ -214,6 +216,7 @@ export function jobEat(sim, p) {
         if (!c) return false;
         const val = ITEMS[c.type].food;
         p.needs.food = Math.min(1, p.needs.food + val * c.qty);
+        if (c.type === 'meat' && hasCommandment(sim, 'noMeat')) breakCommandment(sim, p, 'eating meat');
         if (ITEMS[c.type].raw) addThought(sim, p, 'ateRaw');
         else addThought(sim, p, 'ateMeal');
         if (p.mental?.type === 'binge') p.needs.food = 1;
@@ -616,7 +619,7 @@ export function jobConstruct(sim, p) {
 
 export function jobCook(sim, p) {
   const { world } = sim;
-  const raw = RAW_FOOD.filter((f) => world.inventory[f] >= 2).sort((a, b) => world.inventory[b] - world.inventory[a])[0];
+  const raw = RAW_FOOD.filter((f) => world.inventory[f] >= 2 && !(f === 'meat' && hasCommandment(sim, 'noMeat'))).sort((a, b) => world.inventory[b] - world.inventory[a])[0];
   if (!raw) return null;
   const stove = nearestBuilding(world, p, (b) => b.built && BUILDINGS[b.type].cook && !world.isReserved('cook:' + b.id, p.id));
   if (!stove) return null;
@@ -798,9 +801,11 @@ export function jobComfort(sim, p) {
 
 export function jobRescue(sim, p) {
   const { world } = sim;
-  const target = world.colonists().find(
-    (o) => o.downed && !o.carriedBy && !o.inBed && o.id !== p.id && !world.isReserved('rescue:' + o.id, p.id),
-  );
+  const ok = (o) => o.downed && !o.dead && !o.carriedBy && !o.inBed && o.id !== p.id && !world.isReserved('rescue:' + o.id, p.id);
+  let target = world.colonists().find(ok);
+  if (!target && hasCommandment(sim, 'mercy') && !sim.raids.some((r) => !r.over)) {
+    target = world.pawns.find((o) => o.faction === 'raiders' && o.kind === 'human' && ok(o));
+  }
   if (!target) return null;
   const bed = findBed(sim, target, true);
   if (!bed) return null;
@@ -896,6 +901,7 @@ export function jobPray(sim, p) {
       done: () => {
         p.faith = Math.min(100, p.faith + 2 * traitVal(p, 'faith', 1));
         p.fear = Math.max(0, p.fear - 2);
+        p.lastPrayed = sim.tick;
         addThought(sim, p, 'prayed');
       },
     },

@@ -55,6 +55,18 @@ export const STEPS = [
     log: (e) => e.kind === 'death',
   },
   {
+    id: 'tamed',
+    title: 'Beasts of the field',
+    text: 'The settlers have tamed an animal. Goats give milk and chickens lay eggs in the pens, and both need fodder through the winter. A tamed wolf becomes a guard dog. <b>Call the Herd</b> brings wild animals close.',
+    log: (e) => /has tamed/.test(e.text),
+  },
+  {
+    id: 'market',
+    title: 'Market day',
+    text: 'With a market stall the colony sells its surplus to the friendliest neighbour for silver, and buys tools, herbs, iron and livestock. Kind neighbours pay better, so diplomacy pays.',
+    log: (e) => /^Market day/.test(e.text),
+  },
+  {
     id: 'tech',
     title: 'Knowledge',
     text: 'Settlers research at the desk on their own. Open the <b>Tech</b> tab (<kbd>T</kbd>) to choose what they study next and lead them through the ages.',

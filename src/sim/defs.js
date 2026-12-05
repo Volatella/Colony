@@ -42,6 +42,8 @@ export const CROPS = {
   grain: { name: 'Grain', days: 6, yield: 4, item: 'grain', color: [214, 186, 92] },
   herbs: { name: 'Healroot', days: 8, yield: 2, item: 'herbs', color: [110, 190, 120] },
   cabbage: { name: 'Cabbage', days: 5, yield: 3, item: 'cabbage', color: [150, 200, 120], hardy: true, tech: 'cabbage' },
+  flax: { name: 'Flax', days: 7, yield: 3, item: 'flax', color: [120, 150, 210], tech: 'weaving' },
+  millet: { name: 'Millet', days: 6, yield: 4, item: 'grain', color: [200, 160, 90], dry: true, tech: 'cabbage' },
 };
 
 // ---------------------------------------------------------------- items
@@ -62,9 +64,15 @@ export const ITEMS = {
   fish: { name: 'Fish', color: '#90b8c8', food: 0.3, raw: true, perish: true },
   cabbage: { name: 'Cabbage', color: '#98c878', food: 0.28, raw: true, perish: true },
   bread: { name: 'Bread', color: '#d8a860', food: 0.8, perish: true, keeps: true },
+  milk: { name: 'Milk', color: '#f0f0e8', food: 0.3, raw: true, perish: true },
+  eggs: { name: 'Eggs', color: '#e8dcc0', food: 0.3, raw: true, perish: true },
+  flax: { name: 'Flax', color: '#8aa0c8' },
+  cloth: { name: 'Cloth', color: '#d8d0e0' },
+  tunics: { name: 'Fine clothes', color: '#7a68b0', gear: 'clothes' },
+  silver: { name: 'Silver', color: '#d8dce8', compact: true },
 };
-export const FOOD_ITEMS = ['meal', 'bread', 'meat', 'fish', 'grain', 'cabbage', 'berries'];
-export const RAW_FOOD = ['meat', 'fish', 'grain', 'cabbage', 'berries'];
+export const FOOD_ITEMS = ['meal', 'bread', 'meat', 'fish', 'grain', 'cabbage', 'milk', 'eggs', 'berries'];
+export const RAW_FOOD = ['meat', 'fish', 'grain', 'cabbage', 'milk', 'eggs', 'berries'];
 
 // ---------------------------------------------------------------- buildings
 export const BUILDINGS = {
@@ -140,6 +148,18 @@ export const BUILDINGS = {
     name: 'Great Temple', w: 4, h: 4, cost: { stone: 160, wood: 60, iron: 20 }, work: 3600, worship: true, worshipMult: 2.5, flammable: false, light: 8, era: 2, wonder: true,
     color: '#e0d8c0', roof: '#f0d070', desc: 'A wonder of the age, raised to the Director. It takes many hands and many days, and its worship is mighty.',
   },
+  pen: {
+    name: 'Animal Pen', w: 4, h: 4, cost: { wood: 24 }, work: 180, pen: true, flammable: true,
+    color: '#7a6040', desc: 'A fenced paddock where tamed goats and chickens graze, breed and give milk and eggs.',
+  },
+  loom: {
+    name: 'Loom', w: 2, h: 2, cost: { wood: 30 }, work: 360, flammable: true, tech: 'weaving', light: 2,
+    color: '#8a7058', roof: '#6a5a8a', desc: 'Weaves flax into cloth. Cloth is sewn into fine clothes at the workshop.',
+  },
+  market: {
+    name: 'Market Stall', w: 3, h: 2, cost: { wood: 40, stone: 10 }, work: 420, flammable: true, tech: 'trade', light: 2,
+    color: '#8a6a42', roof: '#b04a3a', desc: 'Every few days the colony sells its surplus to a neighbour for silver, and buys what it lacks. Caravans pay better here.',
+  },
   grave: {
     name: 'Grave', w: 1, h: 1, cost: {}, work: 50, flammable: false, color: '#5a5048', desc: 'Here lies a settler.',
   },
@@ -185,7 +205,9 @@ export const SPECIES = {
   human: { name: 'Human', hp: 100, speed: 1, damage: 9 },
   deer: { name: 'Deer', hp: 50, speed: 1.4, damage: 3, meat: 10, color: '#a07850', timid: true },
   boar: { name: 'Boar', hp: 60, speed: 1.05, damage: 7, meat: 12, color: '#6a5040', retaliates: true },
-  wolf: { name: 'Wolf', hp: 48, speed: 1.5, damage: 7, meat: 5, color: '#8a8a90', predator: true, hides: 1 },
+  wolf: { name: 'Wolf', hp: 48, speed: 1.5, damage: 7, meat: 5, color: '#8a8a90', predator: true, hides: 1, tamable: true },
+  goat: { name: 'Goat', hp: 40, speed: 1.2, damage: 4, meat: 8, hides: 1, color: '#c8c0b0', timid: true, tamable: true },
+  chicken: { name: 'Chicken', hp: 10, speed: 0.9, damage: 1, meat: 2, color: '#f0e8d8', timid: true, small: true },
   rat: { name: 'Plague rat', hp: 9, speed: 1.25, damage: 2, meat: 0, color: '#5a4a44', pest: true, small: true },
   greatbear: {
     name: 'Great Bear', hp: 320, speed: 1.05, damage: 17, meat: 50, hides: 10, color: '#4a3424', mythic: true, retaliates: true,
@@ -210,24 +232,24 @@ SPECIES.boar.hides = 2;
 export const BIOMES = {
   temperate: {
     name: 'Temperate forest', icon: '♣', temp: [0, 0, 0, 0], rain: 1, elev: 0, moist: 0, trees: 1, fish: 1,
-    animals: { deer: 1, boar: 1, wolf: 1 }, drought: 1, flood: 1, tornado: 1, locusts: 1, disease: 1, start: {},
+    animals: { deer: 1, boar: 1, wolf: 1, goat: 0.7 }, drought: 1, flood: 1, tornado: 1, locusts: 1, disease: 1, start: {},
     desc: 'Mild summers, snowy winters, deep woods and good soil. The land is forgiving.',
   },
   tundra: {
     name: 'Boreal tundra', icon: '❄', temp: [-7, -5, -8, -10], rain: 0.8, elev: 0.02, moist: -0.02, trees: 0.5, fish: 1.7,
-    animals: { deer: 1.3, boar: 0.3, wolf: 1.5 }, drought: 0.2, flood: 0.5, tornado: 0.2, locusts: 0, disease: 0.6,
+    animals: { deer: 1.3, boar: 0.3, wolf: 1.5, goat: 0.6 }, drought: 0.2, flood: 0.5, tornado: 0.2, locusts: 0, disease: 0.6,
     start: { meat: 30, hides: 8, parkas: 5 },
     desc: 'A short, cool summer and a long, killing winter. Rich in fish and game, poor in timber. Hearths and fur are life.',
   },
   arid: {
     name: 'Arid steppe', icon: '☼', temp: [5, 9, 6, 7], rain: 0.35, elev: 0, moist: -0.16, trees: 0.35, fish: 0.6,
-    animals: { deer: 0.8, boar: 1.2, wolf: 0.7 }, drought: 2.2, flood: 0.6, tornado: 2, locusts: 2, disease: 0.8,
-    start: { grain: 20 },
+    animals: { deer: 0.8, boar: 1.2, wolf: 0.7, goat: 1.5 }, drought: 2.2, flood: 0.6, tornado: 2, locusts: 2, disease: 0.8,
+    start: { grain: 20 }, startTech: ['cabbage'],
     desc: 'Hot, dry and open. Winters are gentle, but droughts, dust devils and locusts haunt every harvest.',
   },
   marsh: {
     name: 'Fen and marsh', icon: '≋', temp: [1, -1, 1, 2], rain: 1.6, elev: -0.025, moist: 0.12, trees: 1.1, fish: 1.6,
-    animals: { deer: 0.9, boar: 1.3, wolf: 0.8 }, drought: 0.3, flood: 1.8, tornado: 0.5, locusts: 0.5, disease: 1.4, start: { herbs: 6 },
+    animals: { deer: 0.9, boar: 1.3, wolf: 0.8, goat: 0.3 }, drought: 0.3, flood: 1.8, tornado: 0.5, locusts: 0.5, disease: 1.4, start: { herbs: 6 },
     desc: 'Wet, green and teeming. Fish are plentiful and crops never thirst, but floods and fevers come often.',
   },
 };

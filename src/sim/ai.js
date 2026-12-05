@@ -10,6 +10,7 @@ import {
 import { an } from './text.js';
 import { carryOffCaptive, wardenTalk, prisoners } from './factions.js';
 import { jobExplore } from './wilds.js';
+import { jobTame, jobProduce, jobWeave, jobIrrigate, tameAnimalJob } from './husbandry.js';
 import { tornadoNear, ratsFeed } from './catastrophes.js';
 import { gatheringCalls, jobAttend, isRestDay, hasCommandment, wantsToDesecrate, jobDesecrate } from './society.js';
 
@@ -68,8 +69,12 @@ const WORK = [
   { key: 'chop', pri: 7, skill: 'construction', when: (s) => s.colony.wantWood || s.world.marks.size > 0, fn: jobChop },
   { key: 'mine', pri: 6, skill: 'mining', when: (s) => s.colony.wantStone || s.colony.wantIron, fn: (s, p) => jobMine(s, p, s.colony.wantIron && !s.colony.wantStone) },
   { key: 'craft', pri: 6, skill: 'crafting', when: (s) => !!s.colony.craftWant, fn: jobCraft },
-  { key: 'equip', pri: 6, skill: null, when: (s, p) => (!p.gear.tool && s.world.inventory.tools > 0) || (!p.gear.weapon && s.world.inventory.weapons > 0) || (!p.gear.bow && s.world.inventory.bows > 0 && p.skills.combat >= 3) || (!p.gear.coat && s.world.inventory.parkas > 0), fn: jobEquip },
+  { key: 'equip', pri: 6, skill: null, when: (s, p) => (!p.gear.tool && s.world.inventory.tools > 0) || (!p.gear.weapon && s.world.inventory.weapons > 0) || (!p.gear.bow && s.world.inventory.bows > 0 && p.skills.combat >= 3) || (!p.gear.coat && s.world.inventory.parkas > 0) || (!p.gear.clothes && s.world.inventory.tunics > 0), fn: jobEquip },
   { key: 'warden', pri: 7, skill: 'social', when: (s, p) => s.colony.prisoners > 0 && !p.child, fn: jobWarden },
+  { key: 'produce', pri: 8, skill: 'farming', when: (s, p) => s.colony.wantProduce && !p.child, fn: jobProduce },
+  { key: 'tame', pri: 6, skill: 'farming', when: (s, p) => s.colony.wantTame && !p.child, fn: jobTame },
+  { key: 'weave', pri: 6, skill: 'crafting', when: (s, p) => s.colony.wantCloth && !p.child, fn: jobWeave },
+  { key: 'irrigate', pri: 5, skill: 'farming', when: (s, p) => s.colony.wantIrrigate && !p.child, fn: jobIrrigate },
   { key: 'forage', pri: 5, skill: 'farming', when: (s) => s.colony.wantFood, fn: jobForage },
   { key: 'explore', pri: 9, skill: 'social', when: (s, p) => s.colony.exploreRuins && !p.child && p.hp > 70, fn: jobExplore },
   { key: 'haul', pri: 4, skill: null, when: (s) => s.world.items.size > 0, fn: jobHaul },
@@ -288,6 +293,7 @@ export function chooseAnimalJob(sim, a) {
   const { world, rng } = sim;
   if (a.downed) return null;
   const sp = SPECIES[a.species];
+  if (a.tamed) return tameAnimalJob(sim, a);
   if (a.leaving) return leaveMapJob(sim, a, 'Leaving');
   if (sp.pest) {
     const j = ratJob(sim, a);
@@ -303,7 +309,7 @@ export function chooseAnimalJob(sim, a) {
     }
   }
   // flee from humans / predators
-  if (sp.timid) {
+  if (sp.timid && !(a.calmUntil > sim.tick)) {
     const scare = world.pawnsNear(a.x, a.y, a.alarmUntil > sim.tick ? 8 : 4, (o) => o.kind === 'human' || o.species === 'wolf');
     if (scare.length) return fleeJob(sim, a, scare[0], 'Fleeing');
   }

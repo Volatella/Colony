@@ -33,6 +33,8 @@ This file is the single source of truth for continuing development across sessio
 | `src/sim/tech.js` | Research eras (stone → bronze → iron), 12 technologies, colony choice of study, Director focus. |
 | `src/sim/catastrophes.js` | Floods, tornadoes, ash winter (eruption), plague rats, locust swarms; `sim.disasters` state and ticking; `biomeOf`. |
 | `src/sim/wilds.js` | Ruins and their exploration, artifacts (relics), legendary beasts, ecology (breeding, migration, wolves following deer). |
+| `src/sim/husbandry.js` | Livestock and guard dogs (`tame`, `addLivestock`, `LIVESTOCK`, pens), jobs `jobTame`/`jobProduce`/`jobWeave`/`jobIrrigate`, tame-animal AI (`tameAnimalJob`), `dailyHusbandry` (milk, eggs, breeding, fodder, famine slaughter), `husbandryNeeds` colony flags. |
+| `src/sim/market.js` | Prices (`VALUE`, `ANIMAL_PRICE`), what the colony keeps and wants (`reserveOf`, `wishesOf`), `sellSurplus`, `marketDay` every 4 days at a Market Stall. `Simulation.trade` (caravans) uses the same tables. |
 | `src/sim/director.js` | Director progression: domain XP and power tiers (`POWER_TIER`, `lockReason`), faith milestones, temples (`bestTemple`, `favorCap`), scenarios and goals (`SCENARIOS`, `checkGoal`, `goalProgress`), achievements (`ACHIEVEMENTS`). |
 | `src/sim/combat.js` | Melee and ranged attacks (bows, thrown spears), barricade cover, watchtower volleys. |
 | `src/sim/save.js` | JSON save/load (typed arrays as base64; jobs are dropped and re-chosen). |
@@ -66,7 +68,8 @@ Visual-only events go in `sim.effects`; narrative goes through `sim.log(text, ki
 | 6 | World, biomes & catastrophes: four biomes, floods, tornadoes, ash winter, rats, locusts, ruins, relics, legendary beasts, ecology | ✅ Done |
 | 7 | Director progression & goals: domains and power tiers, faith milestones, temples, scenarios, achievements | ✅ Done |
 | 8 | Sound, art & onboarding: procedural audio, seasonal trees, construction stages, smoke, foam, tutorial, help, shortcuts | ✅ Done |
-| 9 | Husbandry, cloth & trade: taming and pens, flax and looms, a market, irrigation | ⏳ Next |
+| 9 | Husbandry, cloth & trade: taming, pens, milk and eggs, guard dogs, flax, loom, fine clothes, market and silver, irrigation, millet | ✅ Done |
+| 10 | Legacy: dynasties, heirlooms, a history book, a second settlement | ⏳ Next |
 
 ### Phase 3 summary (`src/sim/society.js`)
 
@@ -270,6 +273,78 @@ Visual-only events go in `sim.effects`; narrative goes through `sim.log(text, ki
   - Tab tooltips show their keys.
 - **No simulation changes**: tests (53) and balance are unchanged.
 
+### Phase 9 summary (`src/sim/husbandry.js`, `src/sim/market.js`)
+
+- **Animals**:
+  - New species: wild **goats** (timid, tamable; biome multipliers in `BIOMES[].animals.goat`)
+    and **chickens** (bought only).
+  - A **tamed** animal keeps `faction: 'wild'` but has `a.tamed = true`. Hunters, wolves'
+    ecology counts and migration all skip tamed animals. `chooseAnimalJob` hands tamed
+    animals to `tameAnimalJob`.
+  - The **Animal Pen** (4×4 zone, wood 24) holds 8 head (`PEN_CAPACITY`). The planner builds
+    one when wild goats are near and more when the pens fill (up to 3).
+  - **Taming** (`jobTame`, farming skill): goats succeed at 30% + 5% per level. Wolves need 2
+    meat, a farming skill of 4+, a colony of 6+ and food to spare; they succeed at 12% + 3.5%
+    per level, and a failed attempt can turn the wolf manhunter (15%). There is no taming
+    during raids, in frost or in heat over 32°C.
+  - A tamed wolf is a **guard dog**: it attacks raiders, manhunters and wild wolves within
+    13 tiles, follows its tamer, and eats meat scraps when the colony has food.
+- **Produce**:
+  - Each day (`dailyHusbandry`), each fed goat stores 2 milk (`a.produce`, up to 6) and each
+    fed chicken lays an egg in its pen (`pen.eggs`). `jobProduce` milks and gathers.
+  - Milk and eggs are raw food, so cooks use them.
+  - Animals breed in the warm months while there is pen room (goats 12%, chickens 20% a day,
+    scaled by herd size).
+  - In winter they need fodder (grain, cabbage or flax) from the stores, but only while the
+    colony has more than 4 days of food. Unfed animals give nothing.
+  - In famine (under 1.2 food days) the settlers slaughter one for meat.
+- **Cloth**:
+  - *Weaving* (bronze age) brings flax fields and the **Loom**, which turns 3 flax into 1
+    cloth (`jobWeave`).
+  - The workshop sews 2 cloth into **fine clothes** (`tunics`, gear slot `clothes`): +4 mood
+    ("Wearing fine clothes") and +4° against the cold.
+- **Trade**:
+  - *Coinage & Trade* (bronze age) brings the **Market Stall**. **Silver** is a compact item
+    that takes no storage room.
+  - Every 4 days, **market day** sells up to 150 value of surplus to the friendliest
+    settlement. The price factor runs from 0.9 to 1.25 with attitude.
+  - It then buys what is lacking: grain in famine, herbs, iron, tools, parkas, weapons and
+    bows after raids, flax for the loom, and chickens and goats for empty pens.
+  - It sends 60 silver to calm a hostile settlement, and once 140 or more silver piles up, the
+    busy market may attract a newcomer (80 silver).
+  - Caravans now take silver, trade at 1.15× with a market, and may bring chickens and goats.
+- **Irrigation**:
+  - *Irrigation* (bronze age) lets settlers dig ditches (`world.irrigated`, saved) on field
+    tiles next to water, a well or an existing ditch, so the water creeps along a field
+    (`jobIrrigate`).
+  - Irrigated crops ignore drought and grow 15% faster.
+  - The planner prefers fields near water once irrigation matters.
+- **Millet**: a drought- and heat-hardy grain (`CROPS.millet`, yields `grain`, unlocked by
+  Hardy Crops). The arid steppe starts knowing Hardy Crops (`BIOMES.arid.startTech`) and sows
+  millet as its staple.
+- **Director**:
+  - Call the Herd can bring wild goats (22%).
+  - Three new achievements: Good Shepherds (12 livestock), Merchant Princes (1000 silver) and
+    Water in the Desert (50 irrigated tiles on the steppe).
+  - Two new tutorial cards: first tamed animal and first market day.
+- **UI**:
+  - Pens show fences, a trough and eggs. There are drawings for goats, chickens, the market
+    stall's awnings and the loom.
+  - A collar marks tame animals (red for dogs). Ditches show in the terrain layer.
+  - The animal inspector shows tameness, tamer, produce and hunger.
+  - The Colony tab gains a Livestock section and silver and irrigation figures. The World tab
+    counts wild goats.
+- **Balance** (40 seeds, day 40, main → Phase 9):
+  - temperate 8.33 → 8.48
+  - arid 7.68 → 7.58
+  - tundra 9.0 → 7.95
+
+  The new systems change every RNG stream, so individual seeds tell different stories. I
+  traced one tundra collapse (seed 16) to a 7-warrior winter raid. Ablating taming, produce
+  and caravan livestock did not recover the tundra number, so it looks like variance, but
+  keep an eye on it. Arid heatstroke deaths went up until taming and ditch digging stopped
+  above 32°C.
+
 ### Known issues / balance notes
 
 - Cold snaps are mostly solved by hearths and parkas. A colony that loses its hunters before
@@ -277,61 +352,64 @@ Visual-only events go in `sim.effects`; narrative goes through `sim.log(text, ki
 - Raids still cause most deaths through blood loss: there are no bandages before Medicine.
 - Tundra colonies mostly starve rather than freeze. Fishing and hunting carry them, so an early
   Fishing focus helps.
-- Arid steppe is the hardest land in practice: about 6–7 settlers on average at day 40, mostly
-  lost to starvation and raids. Phase 7 eased its drought and locust rates a little. Irrigation
-  or drought-hardy crops would be a natural fix.
+- Arid steppe: about 7.6 settlers on average at day 40. Millet from the start helps, and
+  irrigation needs a bronze-age tech. Heatstroke still takes a few.
+- Tundra measured lower after Phase 9 (7.95 against 9.0 over 40 seeds). Results there swing
+  hardest from seed to seed. If it persists, look at wolves near the pens and winter raids.
+- Silver can still pile up in rich colonies: market day only spends on needs, gifts and
+  newcomers. A future sink could be hiring mercenaries or commissioning wonders.
 - Results swing a lot from seed to seed: a single raid can decide a colony. Compare balance
-  changes with 20 seeds and treat differences under 1.0 as noise.
+  changes with 40 seeds (11–50) and treat differences under 1.0 as noise.
 - A wolf pack in the first ten days can still wipe out a young colony (seed 10).
 - Early famine in some seeds (seed 2), before the first harvest.
 
-## Next phase: 9 — Husbandry, cloth & trade
+## Next phase: 10 — Legacy
 
-The colony's economy is still only food, wood, stone and iron. Phase 9 adds animals that
-settlers keep, a textile chain, a market and a fix for the arid steppe.
+The colony is now rich in systems but forgets itself: every settler is a stranger to their
+grandparents. Phase 10 makes the generations matter.
 
-- **Taming & husbandry** (new `src/sim/husbandry.js`):
-  - Settlers with Animals skill (or a new `handling` use of an existing skill) can tame wild
-    deer, boar or wolves. Tamed wolves become guard dogs that join fights.
-  - New species: goats and chickens arrive with caravans or the "Call the Herd" power.
-  - Pen building (fenced area). Penned animals breed slowly and yield milk (food) and eggs, or
-    are slaughtered for meat in a famine.
-  - Animals need feeding in winter (hay from grain).
-- **Flax & cloth**:
-  - A flax crop. A loom building (Tech: *Weaving*, bronze era) turns flax into cloth, and cloth
-    and hides into clothing.
-  - Clothing quality affects mood ("Wearing fine clothes") and cold resistance, alongside
-    parkas.
-- **Market**:
-  - A market stall building. Caravans trade there automatically. Surplus is sold for "silver",
-    a new item, and silver buys what the colony lacks (`sim.colony` demand flags).
-  - The Director's "Trade Caravan" power fills the stall.
-  - Faction attitude changes prices.
-- **Irrigation**: an *Irrigation* tech. Settlers dig ditches from water to fields, and
-  irrigated fields ignore drought. Millet is a new drought-hardy crop for arid.
-- **UI**:
-  - Animal inspector: tameness, owner, products.
-  - Pens drawn with fences.
-  - Loom and market sprites.
-  - The Colony tab lists livestock.
+- **Dynasties** (new `src/sim/legacy.js`):
+  - Family names pass to children (the father's or mother's surname).
+  - A family tree is kept as `p.parents` and `p.children` (ids) and survives death in a
+    `sim.legacy.people` registry of everyone who ever lived (name, dates, cause of death,
+    deeds).
+  - Founding families earn renown from deeds: kills of legends, relics found, leadership,
+    prophecy, and long life. The most renowned house is the colony's "great house".
+- **Heirlooms**:
+  - When a renowned settler dies, their best gear may become a named heirloom ("Ivo's
+    Spear"). An heirloom is passed to a descendant, or to the next settler if they have none.
+  - It gives small bonuses and a mood memory ("Carries grandmother's spear").
+  - Heirlooms can be lost in raids (stolen) and recovered by ransom.
+- **The history book**: a Chronicle sub-tab, "History", that summarises each year in a few
+  generated sentences (population, births and deaths, disasters, wars, discoveries, the
+  Director's greatest acts). It should be exportable as a plain-text or HTML download from
+  the UI.
+- **Second settlement (exodus)**:
+  - Once the colony passes 24 settlers with a market, a faction of malcontents may leave to
+    found a daughter village.
+  - It becomes a friendly settlement in `sim.factions` (kind `daughter`), with attitude based
+    on how they parted. It trades, sends envoys and may call for aid.
+  - The Director can also trigger it with a new Fate power, *Exodus*.
+- **Director titles across generations**: the Director's title should reflect the era and
+  the colony's age ("Watcher of Three Generations"). An end-of-game summary card should show
+  the dynasties and totals.
 - **Tests**:
-  - Taming succeeds with skill.
-  - Pens breed.
-  - The loom makes cloth.
-  - The market trades surplus for silver.
-  - Irrigated fields survive drought.
-  - Save and load keep tamed animals.
-- **Balance**:
-  - Arid should come up to about 7.5 at day 40 (20 seeds).
-  - Temperate and tundra should not drop.
-- **Check**: run `npm run smoke` after UI changes.
+  - Surnames are inherited.
+  - The registry keeps the dead.
+  - Heirlooms are created and inherited.
+  - The yearly summary has the right counts.
+  - The exodus creates a faction and moves the settlers away.
+  - Save and load keep the legacy state.
+- **Check**: balance should not drop (40 seeds per biome, as in Phase 9). Run
+  `npm run smoke` after UI changes.
 
 ## Later phases (outline)
 
-5. **Economy & technology** — done (taming/herding, flax and a market stall are still open).
+5. **Economy & technology** — done.
 6. **World & catastrophes** — done.
 7. **Director progression** — done.
 8. **Sound, art & onboarding** — done.
-9. **Husbandry, cloth & trade** — see above.
-10. **Legacy** — dynasties and family trees, heirlooms, a colony history book export,
-    multi-generation Director titles, and a second settlement founded by an exodus.
+9. **Husbandry, cloth & trade** — done.
+10. **Legacy** — see above.
+11. **Seas & rivers** — boats, fishing grounds, river trade, a coastal biome and storms at sea.
+12. **Modding & sharing** — data-driven defs loaded from JSON, scenario editor, seed sharing.

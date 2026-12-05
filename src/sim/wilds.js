@@ -196,11 +196,11 @@ function dailyBeasts(sim) {
 
 // ------------------------------------------------------------------ ecology
 
-const CAPACITY = { deer: 16, boar: 6, wolf: 4 };
+const CAPACITY = { deer: 16, boar: 6, wolf: 4, goat: 6 };
 
 function countOf(world, species) {
   let n = 0;
-  for (const p of world.pawns) if (!p.dead && !p.left && p.species === species) n++;
+  for (const p of world.pawns) if (!p.dead && !p.left && !p.tamed && p.species === species) n++;
   return n;
 }
 
@@ -211,12 +211,13 @@ export function dailyEcology(sim) {
   const winter = sim.season === 3;
   const cap = (s) => Math.round(CAPACITY[s] * (biome.animals[s] ?? 1) * (winter ? 0.7 : 1));
   const deer = countOf(world, 'deer');
-  for (const species of ['deer', 'boar']) {
+  for (const species of ['deer', 'boar', 'goat']) {
     const n = species === 'deer' ? deer : countOf(world, species);
     const k = cap(species);
+    if (!k) continue;
     const breeding = sim.season <= 1;
     if (n >= 2 && n < k && breeding && rng.chance(species === 'deer' ? 0.4 : 0.25)) {
-      const parent = rng.pick(world.pawns.filter((p) => !p.dead && !p.left && p.species === species));
+      const parent = rng.pick(world.pawns.filter((p) => !p.dead && !p.left && !p.tamed && p.species === species));
       sim.spawnAnimals(species, rng.int(1, 2), parent.x, parent.y, false, true);
     } else if (n < (species === 'deer' ? 6 : 3) && rng.chance(species === 'deer' ? 0.3 : 0.1) && k > 0) {
       // a few stragglers wander in from the wider land
@@ -224,7 +225,7 @@ export function dailyEcology(sim) {
     }
   }
   // wolves follow the deer: they thrive where the herds do and drift after them
-  const wolves = world.pawns.filter((p) => !p.dead && !p.left && p.species === 'wolf');
+  const wolves = world.pawns.filter((p) => !p.dead && !p.left && !p.tamed && p.species === 'wolf');
   if (wolves.length < cap('wolf') && deer >= 6 && rng.chance(wolves.length < 2 ? 0.15 : 0.06)) {
     sim.spawnAnimals('wolf', wolves.length < 2 ? 2 : 1, null, null, false, true);
   }

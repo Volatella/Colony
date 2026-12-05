@@ -26,6 +26,8 @@ import { towerVolley } from './combat.js';
 import { makeTech, knows } from './tech.js';
 import { makeDisasters, tickDisasters } from './catastrophes.js';
 import { placeRuins, tickWilds, dailyWilds, beastSlain } from './wilds.js';
+import { dailyHusbandry, addLivestock, penCapacity, livestock } from './husbandry.js';
+import { dailyMarket, VALUE, reserveOf, wishesOf, hasMarket, ANIMAL_PRICE } from './market.js';
 import { makeDomains, makeGoal, SCENARIOS, favorCap, hourlyDirector } from './director.js';
 
 const DISEASES = {
@@ -130,6 +132,7 @@ export class Simulation {
     // starting supplies, already in the stockpile
     Object.assign(world.inventory, { wood: 70, meal: 20, grain: 25, berries: 10, herbs: 6, stone: 10 });
     for (const [k, n] of Object.entries(biome.start)) world.inventory[k] = (world.inventory[k] ?? 0) + n;
+    for (const t of biome.startTech ?? []) if (!this.tech.known.includes(t)) this.tech.known.push(t);
     electLeader(this);
     const land = { temperate: 'a land of deep forests', tundra: 'a cold, wind-scoured tundra', arid: 'a sun-baked steppe', marsh: 'a wet and misty fenland' }[this.options.biome];
     this.log(`${cols.length} settlers arrive in ${land} and name their camp ${this.colonyName}.`, 'info');
@@ -297,7 +300,7 @@ export class Simulation {
       // clothing and shelter keep out the cold; only shade and water help with heat
       // a hearth burning in the hut, and a fur parka, keep the worst of winter out
       const hearth = (shelter && this.colony.hearthLit ? 12 : 0) + (shelter && this.artifacts.includes('emberstone') ? 6 : 0);
-      const coat = p.gear?.coat ? 14 : 0;
+      const coat = (p.gear?.coat ? 14 : 0) + (p.gear?.clothes ? 4 : 0);
       const effCold = temp + 10 + heat + (shelter ? 16 : 0) + hearth + coat + (p.asleep || p.inBed ? 4 : 0);
       const effHeat = temp + heat * 0.5 - (shelter ? 7 : 0) - (world.terrain[i] <= T.WATER ? 8 : 0);
       p.feltTemp = effCold < 5 ? effCold : effHeat > 36 ? effHeat : temp;
@@ -462,6 +465,7 @@ export class Simulation {
     if (hasCondition(this, 'aurora')) add('Gazing at the aurora', 8);
     if (hasCondition(this, 'eclipse')) add('The sun has vanished', -8);
     if (hasCondition(this, 'ashfall')) add('Ash-choked sky', -4);
+    if (p.gear?.clothes) add('Wearing fine clothes', 4);
     if (p.partner) {
       const o = this.world.getPawn(p.partner);
       if (o && !o.dead) add(p.spouse ? 'Married' : 'In a relationship', p.spouse ? 6 : 4);
@@ -517,12 +521,15 @@ export class Simulation {
     }
     // wildlife breeds, migrates and follows the herds; ruins, beasts and relics
     dailyWilds(this);
+    // the herds in the pens, and market day at the stall
+    dailyHusbandry(this);
+    dailyMarket(this);
     // manhunting rages burn out
     for (const a of world.pawns) {
       if (a.manhunter && a.manhunterUntil && a.manhunterUntil < this.tick) a.manhunter = false;
     }
     // starving wild predators may turn on the colony
-    const starving = world.pawns.filter((w) => !w.dead && w.species === 'wolf' && !w.manhunter && w.needs.food < 0.1);
+    const starving = world.pawns.filter((w) => !w.dead && w.species === 'wolf' && !w.tamed && !w.manhunter && w.needs.food < 0.1);
     if (starving.length && this.season === 3 && rng.chance(0.15)) {
       const w = rng.pick(starving);
       w.manhunter = true;
@@ -754,7 +761,8 @@ export class Simulation {
     }
     caravan.goods = {
       herbs: rng.int(4, 12), iron: rng.int(8, 25), meal: rng.int(10, 30), tools: rng.int(0, 3), weapons: rng.int(0, 2), bows: rng.int(0, 2), parkas: this.season >= 2 ? rng.int(1, 4) : rng.int(0, 1),
-      grain: rng.int(0, 30),
+      grain: rng.int(0, 30), flax: rng.int(0, 10), cloth: rng.int(0, 4),
+      chicken: rng.chance(0.6) ? rng.int(1, 4) : 0, goat: rng.chance(0.4) ? rng.int(1, 2) : 0,
     };
     this.caravans.push(caravan);
     this.log(`A trade caravan of ${n} merchants${from ? ` from ${from.name}` : ''} approaches.`, 'good');
@@ -779,36 +787,50 @@ export class Simulation {
 
   trade(cv) {
     const { world } = this;
-    const VALUE = { wood: 1, stone: 1, iron: 3, berries: 0.6, grain: 0.7, meat: 0.8, meal: 2, herbs: 4, tools: 18, weapons: 14, bows: 10, hides: 2, parkas: 12, fish: 0.6, cabbage: 0.6, bread: 1.6 };
     const c = this.colony;
-    // what the colony can spare
-    const reserve = { wood: c.woodTarget ?? 40, stone: c.stoneTarget ?? 15, meal: c.pop * 4, grain: c.pop * 4, berries: 0, meat: c.pop * 2, iron: 10, herbs: 6, tools: 0, weapons: 0, bows: 0, hides: 8, parkas: 0, fish: c.pop * 2, cabbage: c.pop * 2, bread: c.pop * 4 };
-    let budget = 0;
+    const inv = world.inventory;
+    // a market stall gets better prices from the merchants
+    const market = hasMarket(this);
+    const rate = market ? 1.15 : 1;
+    const reserve = reserveOf(this);
+    let budget = (inv.silver ?? 0) * rate;
     const spare = {};
     for (const k in VALUE) {
-      const s = Math.max(0, (world.inventory[k] ?? 0) - (reserve[k] ?? 0));
+      if (k === 'silver') continue;
+      const s = Math.max(0, (inv[k] ?? 0) - (reserve[k] ?? 0));
       spare[k] = s;
-      budget += s * VALUE[k];
+      budget += s * VALUE[k] * rate;
     }
     const bought = [];
     let spent = 0;
-    const wishes = ['herbs', 'tools', 'meal', 'iron', 'weapons', 'bows', 'grain'];
-    if (this.season >= 2) wishes.unshift('parkas');
-    if (c.foodDays < 6) wishes.unshift('meal', 'grain');
-    for (const k of wishes) {
-      while (cv.goods[k] > 0 && spent + VALUE[k] <= budget * 0.9) {
+    for (const k of wishesOf(this)) {
+      while ((cv.goods[k] ?? 0) > 0 && spent + VALUE[k] <= budget * 0.9) {
         cv.goods[k]--;
         spent += VALUE[k];
-        world.inventory[k]++;
+        inv[k]++;
         bought.push(k);
       }
     }
-    // pay with spare goods
-    let owed = spent;
+    // farm animals, when there is room in the pens
+    let room = penCapacity(world) - livestock(world).length;
+    for (const sp of ['chicken', 'goat']) {
+      while (room > 0 && (cv.goods[sp] ?? 0) > 0 && spent + ANIMAL_PRICE[sp] <= budget * 0.9) {
+        cv.goods[sp]--;
+        spent += ANIMAL_PRICE[sp];
+        room--;
+        addLivestock(this, sp, 1, world.center.x, world.center.y);
+        bought.push(sp === 'chicken' ? 'chickens' : 'goats');
+      }
+    }
+    // pay with silver first, then with spare goods
+    let owed = spent / rate;
+    const coins = Math.min(inv.silver ?? 0, Math.ceil(owed));
+    inv.silver = (inv.silver ?? 0) - coins;
+    owed -= coins;
     for (const k of Object.keys(spare).sort((a, b) => spare[b] * VALUE[b] - spare[a] * VALUE[a])) {
       while (owed > 0 && spare[k] > 0) {
         spare[k]--;
-        world.inventory[k]--;
+        inv[k]--;
         owed -= VALUE[k];
       }
     }
@@ -819,7 +841,7 @@ export class Simulation {
     const counts = {};
     for (const k of bought) counts[k] = (counts[k] ?? 0) + 1;
     const desc = Object.entries(counts).map(([k, n]) => `${n} ${k}`).join(', ');
-    this.log(`The settlers traded their surplus for ${desc}.`, 'good');
+    this.log(`The settlers traded ${coins ? `${coins} silver and ` : ''}their surplus for ${desc}.`, 'good');
     const f = factionById(this, cv.factionId);
     if (f) changeAttitude(this, f, 3);
     for (const p of world.colonists()) addThought(this, p, 'traded');

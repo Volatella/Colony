@@ -71,6 +71,7 @@ export function serialize(sim) {
       growth: encodeTyped(w.growth),
       farm: encodeTyped(w.farm),
       fire: encodeTyped(w.fire),
+      irrigated: encodeTyped(w.irrigated),
       buildingAt: encodeTyped(w.buildingAt),
       items: [...w.items.entries()],
       corpses: clone(w.corpses),
@@ -129,6 +130,7 @@ export function restoreInto(sim, json) {
   w.growth = decodeTyped(s.growth);
   w.farm = decodeTyped(s.farm);
   w.fire = decodeTyped(s.fire);
+  if (s.irrigated) w.irrigated = decodeTyped(s.irrigated);
   w.buildingAt = decodeTyped(s.buildingAt);
   w.items = new Map(s.items);
   w.corpses = s.corpses;
@@ -146,7 +148,7 @@ export function restoreInto(sim, json) {
   w.allDirty = true;
   w.dirty = new Set();
   w.pawns = s.pawns.map((p) => {
-    const q = { ...p, gear: { tool: false, weapon: false, bow: false, coat: false, ...p.gear }, job: null, path: null, asleep: false, moveT: 1, px: p.x, py: p.y, waitUntil: 0, carriedBy: null };
+    const q = { ...p, gear: { tool: false, weapon: false, bow: false, coat: false, clothes: false, ...p.gear }, job: null, path: null, asleep: false, moveT: 1, px: p.x, py: p.y, waitUntil: 0, carriedBy: null };
     if (q.carry && !q.carry.stolen && q.faction === 'colony' && !q.dead) {
       w.inventory[q.carry.type] = (w.inventory[q.carry.type] ?? 0) + q.carry.qty;
       q.carry = null;

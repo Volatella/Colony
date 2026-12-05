@@ -4,7 +4,7 @@ import { makeNoise } from './rng.js';
 
 export const DIRS4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 export const DIRS8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
-export const CROP_IDS = [null, 'grain', 'herbs', 'cabbage'];
+export const CROP_IDS = [null, 'grain', 'herbs', 'cabbage', 'flax', 'millet'];
 
 export class World {
   constructor(w, h) {
@@ -16,6 +16,7 @@ export class World {
     this.growth = new Float32Array(n);
     this.farm = new Uint8Array(n); // 0 = none, else index into CROP_IDS
     this.fire = new Float32Array(n);
+    this.irrigated = new Uint8Array(n); // irrigation ditches dug along fields
     this.snowLevel = 0;
     this.buildingAt = new Int32Array(n).fill(-1);
     this.items = new Map(); // tile index -> { type, qty }
@@ -119,7 +120,7 @@ export class World {
   }
   storedTotal() {
     let s = 0;
-    for (const k in this.inventory) s += this.inventory[k];
+    for (const k in this.inventory) if (!ITEMS[k]?.compact) s += this.inventory[k];
     return s;
   }
   storageFree() {

@@ -1,12 +1,14 @@
 // The Director's powers. Every power spends Favor (unless the sandbox is unlimited) and the
 // settlers react to what they see: miracles build faith, wrath builds fear.
-import { TICKS_PER_DAY, P, T, TERRAIN } from './defs.js';
+import { TICKS_PER_DAY, P, T, TERRAIN, SPECIES } from './defs.js';
 import { addThought, damage, changeOpinion, hasTrait, traitVal } from './pawn.js';
 import { addCondition, setWeather } from './environment.js';
 import { startMentalBreak } from './ai.js';
 import { cheb } from './jobs.js';
 import { addResearch, ensureProject, TECH_BY_ID, eraOf } from './tech.js';
 import { statusOf, changeAttitude, sendAllies, recruitPrisoner } from './factions.js';
+import { startFlood, startTornado, startEruption, startRats, startLocusts } from './catastrophes.js';
+import { spawnBeast, raiseRuin } from './wilds.js';
 
 export const CATEGORIES = [
   { id: 'grace', name: 'Grace', desc: 'Gifts and mercies' },
@@ -237,6 +239,21 @@ export const POWERS = [
     },
   },
   {
+    id: 'flood', name: 'Flood', icon: '≋', cat: 'nature', cost: 25, target: 'none', kind: 'wrath',
+    desc: 'Swell the rivers and lakes until they burst their banks. Fields drown, goods wash away, and rich silt is left behind.',
+    apply(sim) {
+      if (!startFlood(sim)) return 'There is no water here to rise.';
+      witness(sim, 0, 0, Infinity, 'wrath', 0.6);
+    },
+  },
+  {
+    id: 'unearth', name: 'Unearth Ruin', icon: '⌂', cat: 'nature', cost: 25, target: 'tile', kind: 'neutral',
+    desc: 'Lift the ruins of a forgotten age out of the earth. Something old waits inside — a relic, a treasure, or a guardian.',
+    apply(sim, { tile }) {
+      if (!raiseRuin(sim, tile)) return 'Choose open, empty ground away from buildings.';
+    },
+  },
+  {
     id: 'aurora', name: 'Aurora', icon: '≋', cat: 'nature', cost: 15, target: 'none', kind: 'miracle',
     desc: 'Lights dance in the sky for a night. Every settler is uplifted.',
     apply(sim) {
@@ -395,6 +412,57 @@ export const POWERS = [
     desc: 'The ground heaves. Buildings crack, settlers are thrown down, and new iron veins are exposed.',
     apply(sim) {
       sim.earthquake();
+    },
+  },
+  {
+    id: 'tornado', name: 'Tornado', icon: '᠀', cat: 'wrath', cost: 30, target: 'tile', kind: 'wrath',
+    desc: 'A whirlwind touches down here and tears its way toward the settlement, ripping up trees, crops and roofs.',
+    apply(sim, { tile }) {
+      const { world } = sim;
+      const x = world.tx(tile), y = world.ty(tile);
+      let tx = world.center.x, ty = world.center.y;
+      if (cheb(x, y, tx, ty) < 4) {
+        tx = x + sim.rng.int(-20, 20);
+        ty = y + sim.rng.int(-20, 20);
+      }
+      startTornado(sim, x, y, tx, ty);
+      witness(sim, x, y, 25, 'wrath', 0.8);
+    },
+  },
+  {
+    id: 'eruption', name: 'Eruption', icon: '▲', cat: 'wrath', cost: 45, target: 'none', kind: 'wrath',
+    desc: 'Wake a distant volcano. Ash veils the sun for days: bitter cold, failing crops and a gloomy sky.',
+    apply(sim) {
+      startEruption(sim);
+      witness(sim, 0, 0, Infinity, 'wrath', 1);
+    },
+  },
+  {
+    id: 'rats', name: 'Plague Rats', icon: '⁂', cat: 'wrath', cost: 20, target: 'none', kind: 'wrath',
+    desc: 'A swarm of rats overruns the stores, gnawing at the food and spreading fever until the settlers drive them out.',
+    apply(sim) {
+      if (!startRats(sim, sim.rng.int(6, 10))) return 'The rats cannot find a way in.';
+      witness(sim, 0, 0, Infinity, 'wrath', 0.4);
+    },
+  },
+  {
+    id: 'locusts', name: 'Locust Swarm', icon: '⁘', cat: 'wrath', cost: 25, target: 'tile', kind: 'wrath',
+    desc: 'A cloud of locusts descends here and eats its way through the fields. Heavy rain scatters them.',
+    apply(sim, { tile }) {
+      startLocusts(sim, sim.world.tx(tile), sim.world.ty(tile));
+      witness(sim, 0, 0, Infinity, 'wrath', 0.6);
+    },
+  },
+  {
+    id: 'beast', name: 'Summon Beast', icon: 'Ѫ', cat: 'wrath', cost: 60, target: 'none', kind: 'wrath',
+    desc: 'Call a legendary beast — the Great Bear or the Ash Wyrm — out of the wilds and set it upon the colony. Slay it and the settlers win glory.',
+    apply(sim) {
+      if (sim.world.pawns.some((a) => !a.dead && !a.left && SPECIES[a.species]?.mythic)) return 'A legend already walks the land.';
+      const species = sim.rng.chance(0.55) ? 'greatbear' : 'wyrm';
+      const beast = spawnBeast(sim, species, null, null, true);
+      if (!beast) return 'The beast finds no way in.';
+      sim.log(`The earth trembles. The ${SPECIES[species].name} has come, and it is hungry. ${SPECIES[species].desc}`, 'bad', beast.id);
+      witness(sim, 0, 0, Infinity, 'wrath', 1);
     },
   },
   {

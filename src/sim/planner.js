@@ -75,6 +75,9 @@ export function updateColonyNeeds(sim) {
   c.wantBread = world.buildingsOf('bakery').some((b) => b.built) && world.inventory.grain >= 3 && (world.inventory.bread ?? 0) < c.pop * 4;
   c.wantFish = knows(sim, 'fishing') && (c.foodDays ?? 0) < 12 && !full;
   c.research = world.buildingsOf('bench').some((b) => b.built) && !!ensureProject(sim);
+  // curious settlers poke around the old ruins once the colony is settled and safe
+  c.exploreRuins = world.ruins.some((r) => !r.explored && (r.blockedUntil ?? 0) <= sim.tick) && sim.day >= 3 && c.pop >= 3 && (c.foodDays ?? 0) > 2.5 &&
+    !sim.raids.some((r) => !r.over) && sim.env.temperature > -5;
   const moods = cols.filter((p) => !p.child);
   c.avgMood = moods.length ? moods.reduce((s, p) => s + p.mood, 0) / moods.length : 50;
   c.beds = bedsFor(world);

@@ -1,6 +1,6 @@
 // Time of day, seasons, weather, temperature, plant growth, fire and spoilage.
 import {
-  TICKS_PER_HOUR, TICKS_PER_DAY, DAYS_PER_SEASON, SEASON_TEMP, P, T, TERRAIN, BUILDINGS, ITEMS, CROPS,
+  TICKS_PER_HOUR, TICKS_PER_DAY, DAYS_PER_SEASON, SEASON_TEMP, P, T, TERRAIN, BUILDINGS, ITEMS, CROPS, BIOMES,
 } from './defs.js';
 import { CROP_IDS, DIRS4 } from './world.js';
 import { damage } from './pawn.js';
@@ -30,7 +30,12 @@ export const CONDITIONS = {
   blight: { name: 'Blight', desc: 'A rot spreads through the fields.', temp: 0 },
   eclipse: { name: 'Eclipse', desc: 'The sun is swallowed; darkness and dread.', temp: -4 },
   aurora: { name: 'Aurora', desc: 'Shimmering lights fill the sky. Spirits are lifted.', temp: 0 },
+  ashfall: { name: 'Ash winter', desc: 'Volcanic ash veils the sun. It is cold and dim, and crops struggle.', temp: -9 },
 };
+
+function biomeOf(sim) {
+  return BIOMES[sim.options?.biome] ?? BIOMES.temperate;
+}
 
 export function makeEnv() {
   return {
@@ -75,7 +80,8 @@ export function computeTemperature(sim) {
   const s = sim.season;
   const frac = sim.dayOfSeason / DAYS_PER_SEASON + (sim.hour / 24) / DAYS_PER_SEASON;
   // blend toward next season in the second half
-  const cur = SEASON_TEMP[s], next = SEASON_TEMP[(s + 1) % 4];
+  const bt = biomeOf(sim).temp;
+  const cur = SEASON_TEMP[s] + bt[s], next = SEASON_TEMP[(s + 1) % 4] + bt[(s + 1) % 4];
   let base = frac < 0.5 ? cur : cur + (next - cur) * (frac - 0.5);
   const daily = -5 * Math.cos(((sim.hour + sim.minute / 60 - 3) / 24) * Math.PI * 2);
   base += daily + WEATHER[env.weather].temp + env.tempDrift;
@@ -89,6 +95,8 @@ export function tickEnvironment(sim) {
   // weather changes
   if (sim.tick >= env.weatherUntil) {
     const weights = { ...WEATHER_WEIGHTS[sim.season] };
+    const wet = biomeOf(sim).rain;
+    if (wet !== 1) for (const k in weights) if (WEATHER[k].rain > 0) weights[k] *= wet;
     if (hasCondition(sim, 'drought')) {
       for (const k in weights) if (WEATHER[k].rain > 0) weights[k] = 0;
     }
@@ -127,7 +135,7 @@ function growPlants(sim) {
   const env = sim.env;
   const temp = env.temperature;
   const rain = WEATHER[env.weather].rain;
-  const fertile = hasCondition(sim, 'fertile') ? 2 : 1;
+  const fertile = (hasCondition(sim, 'fertile') ? 2 : 1) * (hasCondition(sim, 'ashfall') ? 0.4 : 1) * (sim.artifacts?.includes('earthmother') ? 1.2 : 1);
   const droughtOn = hasCondition(sim, 'drought');
   const blight = hasCondition(sim, 'blight');
   let tempF = temp < 3 ? 0 : temp < 10 ? (temp - 3) / 7 : temp > 36 ? 0.4 : 1;

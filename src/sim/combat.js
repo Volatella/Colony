@@ -1,6 +1,7 @@
 // Melee and short-range attacks between creatures.
 import { SPECIES, BUILDINGS } from './defs.js';
 import { damage, gainSkill, addThought } from './pawn.js';
+import { an } from './text.js';
 
 export function attack(sim, a, d, dist) {
   const { rng } = sim;
@@ -26,10 +27,10 @@ export function attack(sim, a, d, dist) {
   else if (a.gear?.weapon) dmg *= a.faction === 'colony' && sim.tech?.known.includes('iron') ? 1.9 : 1.6;
   if (!ranged && inCover(sim, d) && d.faction === 'colony') dmg *= 0.85;
   // settlers fight harder on home ground
-  if (a.faction === 'colony') dmg *= 1.15;
+  if (a.faction === 'colony') dmg *= sim.artifacts?.includes('warhorn') ? 1.3 : 1.15;
   if (a.mental?.type === 'berserk') dmg *= 1.3;
   const kind = a.kind === 'animal' ? 'bite' : bow ? 'arrow' : a.gear?.weapon ? 'cut' : 'blunt';
-  const verb = a.kind === 'animal' ? `a ${sp.name.toLowerCase()} attack` : a.faction === d.faction ? `a fight with ${a.first}` : `wounds from ${a.first ?? a.name}`;
+  const verb = a.kind === 'animal' ? `${an(sp.name.toLowerCase())} attack` : a.faction === d.faction ? `a fight with ${a.first}` : `wounds from ${a.first ?? a.name}`;
   damage(sim, d, dmg, verb, kind, a);
   // raiders lose their nerve when badly hurt
   if (d.faction === 'raiders' && !d.dead && d.hp < d.maxHp * 0.5 && !d.retreating) {

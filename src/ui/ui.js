@@ -1,7 +1,7 @@
 // DOM user interface: top bar, power palette, inspector, colony overview, chronicle, dialogs.
 import { POWERS, CATEGORIES, POWER_BY_ID, usePower, powerCost, directorTitle } from '../sim/powers.js';
 import { STORYTELLERS } from '../sim/storyteller.js';
-import { TRAITS, SKILLS, BUILDINGS, ITEMS, TERRAIN, P, SEASONS, CROPS } from '../sim/defs.js';
+import { TRAITS, SKILLS, BUILDINGS, ITEMS, TERRAIN, P, SEASONS, CROPS, BIOMES, ARTIFACTS, SPECIES } from '../sim/defs.js';
 import { WEATHER, CONDITIONS } from '../sim/environment.js';
 import { describeHealth } from '../sim/pawn.js';
 import { CROP_IDS } from '../sim/world.js';
@@ -430,6 +430,11 @@ export class UI {
       if (world.blessed.has(i)) html += '<div class="pos">Blessed soil</div>';
     }
     if (world.fire[i] > 0) html += '<div class="neg">On fire!</div>';
+    if (world.flooded.has(i)) html += `<div class="neg">Under flood water (recedes in ~${Math.max(1, Math.round((world.flooded.get(i) - this.sim.tick) / 60))} h)</div>`;
+    if (world.ruinTiles.has(i)) {
+      const r = world.ruins.find((q) => world.tx(i) >= q.x && world.tx(i) < q.x + 2 && world.ty(i) >= q.y && world.ty(i) < q.y + 2);
+      html += r?.explored ? '<div class="muted">Ruins of an older age, long since searched.</div>' : '<div style="color:#c8b8ff">Ruins of an older age. Something may still lie within.</div>';
+    }
     const st = world.items.get(i);
     if (st) html += `<div>${st.qty} × ${esc(ITEMS[st.type].name)}</div>`;
     const corpse = world.corpses.find((c) => c.tile === i);
@@ -522,7 +527,39 @@ export class UI {
     html += `<h4>Defences</h4><div class="grid2 small"><div>Watchtowers</div><div>${sim.world.buildingsOf('watchtower').filter((b) => b.built).length}</div>
       <div>Barricades</div><div>${sim.world.buildingsOf('barricade').filter((b) => b.built).length}</div>
       <div>Archers</div><div>${sim.world.colonists().filter((p) => p.gear.bow).length}</div><div>Raids endured</div><div>${sim.stats.raids ?? 0}</div></div>`;
+    html += this.landHtml();
     $('#tab-world').innerHTML = html;
+  }
+
+  landHtml() {
+    const sim = this.sim;
+    const { world } = sim;
+    const biome = BIOMES[sim.options.biome] ?? BIOMES.temperate;
+    let html = `<h2 style="margin-top:14px">The land</h2><div class="sub">${biome.icon} ${esc(biome.name)} — ${esc(biome.desc)}</div>`;
+    const count = {};
+    for (const p of world.pawns) if (p.kind === 'animal' && !p.dead && !p.left) count[p.species] = (count[p.species] ?? 0) + 1;
+    html += '<h4>Wildlife</h4><div class="grid2 small">';
+    for (const k of ['deer', 'boar', 'wolf']) html += `<div>${esc(SPECIES[k].name)}</div><div>${count[k] ?? 0}</div>`;
+    html += '</div>';
+    if ((count.deer ?? 0) < 4) html += '<div class="small neg">The herds have thinned. Game will be scarce until they recover.</div>';
+    const legends = world.pawns.filter((p) => !p.dead && !p.left && SPECIES[p.species]?.mythic);
+    for (const b of legends) {
+      html += `<div class="list-row" data-action="select-pawn" data-pawn="${b.id}"><span class="nm neg">${esc(SPECIES[b.species].name)}</span><span class="small muted">${b.manhunter ? 'rampaging' : 'roaming'} · ${Math.round((b.hp / b.maxHp) * 100)}%</span></div>`;
+    }
+    if (sim.stats.legends) html += `<div class="small pos">Legends slain: ${sim.stats.legends}</div>`;
+    const ruins = world.ruins;
+    html += `<h4>Ruins (${ruins.filter((r) => r.explored).length}/${ruins.length} explored)</h4>`;
+    html += ruins.length ? `<div class="small muted">Crumbling walls of an older age. Settlers search them when the colony is safe and fed; inside wait relics, treasure — or guardians.</div>` : '<div class="small muted">No ruins are known.</div>';
+    const d = sim.disasters;
+    const now = [];
+    if (world.flooded.size) now.push(`Flood waters cover ${world.flooded.size} tiles`);
+    if (d.tornadoes.length) now.push('A tornado is on the ground');
+    if (d.swarms.length) now.push('Locusts are swarming');
+    if (sim.env.conditions.some((c) => c.type === 'ashfall')) now.push('Ash veils the sun');
+    const rats = count.rat ?? 0;
+    if (rats) now.push(`${rats} plague rats infest the stores`);
+    if (now.length) html += `<h4>Catastrophes</h4>${now.map((t) => `<div class="neg small">${esc(t)}</div>`).join('')}`;
+    return html;
   }
 
   renderColony() {
@@ -541,6 +578,12 @@ export class UI {
     html += `<h4>Stores (${world.storedTotal()}/${world.storageCapacity()})</h4><div class="grid2">`;
     for (const k in world.inventory) if (world.inventory[k] > 0) html += `<div>${esc(ITEMS[k].name)}</div><div>${world.inventory[k]}</div>`;
     html += `</div><div class="small muted">Food for ~${(c.foodDays ?? 0).toFixed(1)} days · ${c.farmTiles ?? 0} field tiles · ${c.beds ?? 0} beds</div>`;
+    if (sim.artifacts.length) {
+      html += `<h4>Relics (${sim.artifacts.length})</h4>` + sim.artifacts.map((id) => {
+        const a = ARTIFACTS[id];
+        return `<div class="relic"><span class="ico">${a.icon}</span><div><b>${esc(a.name)}</b><div class="small muted">${esc(a.desc)}</div></div></div>`;
+      }).join('');
+    }
     html += '<h4>History</h4><canvas class="chart" id="chart-pop"></canvas><canvas class="chart" id="chart-mood"></canvas>';
     html += `<div class="grid2 small"><div>Births</div><div>${sim.stats.births}</div><div>Deaths</div><div>${sim.stats.deaths}</div>
       <div>Peak population</div><div>${sim.stats.peakPop}</div><div>Food harvested</div><div>${sim.stats.harvested}</div>
@@ -638,10 +681,11 @@ export class UI {
   // ------------------------------------------------------------ event cards
   maybeCard(e) {
     if (!this.settings.eventCards || e.kind === 'divine' || e.kind === 'info') return;
-    const major = e.kind === 'death' || e.kind === 'birth' || /^Raiders!|married|has fallen|warband|stalking|wandered in|plague|caravan|tribute|alliance|carried off|Horns on the road|is now hostile/i.test(e.text);
+    const major = e.kind === 'death' || e.kind === 'birth' || /^Raiders!|married|has fallen|warband|stalking|wandered in|plague|caravan|tribute|alliance|carried off|Horns on the road|is now hostile|waters rise|tornado touches|mountain splits|locust swarm|plague rats|has come, and it is hungry|awakens|ancient relic|has been slain/i.test(e.text);
     if (!major || $('#modal').hidden === false) return;
     const title = e.kind === 'death' ? 'A death in the colony' : e.kind === 'birth' ? 'A new life' : /^Raiders!/.test(e.text) ? 'Raid!' :
-      /married/.test(e.text) ? 'A wedding' : /wandered in/.test(e.text) ? 'A newcomer' : /caravan/.test(e.text) ? 'Visitors' : /tribute/.test(e.text) ? 'Envoys' : /alliance/.test(e.text) ? 'An alliance' : /carried off/.test(e.text) ? 'Taken!' : /Horns on the road/.test(e.text) ? 'Allies arrive' : /is now hostile/.test(e.text) ? 'A new enemy' : 'Fate stirs';
+      /married/.test(e.text) ? 'A wedding' : /wandered in/.test(e.text) ? 'A newcomer' : /caravan/.test(e.text) ? 'Visitors' : /tribute/.test(e.text) ? 'Envoys' : /alliance/.test(e.text) ? 'An alliance' : /carried off/.test(e.text) ? 'Taken!' : /Horns on the road/.test(e.text) ? 'Allies arrive' : /is now hostile/.test(e.text) ? 'A new enemy' :
+      /waters rise|tornado|mountain splits|locust|rats/.test(e.text) ? 'Catastrophe!' : /hungry|awakens/.test(e.text) ? 'A legend stirs' : /relic/.test(e.text) ? 'A relic found' : /slain/.test(e.text) ? 'A legend falls' : 'Fate stirs';
     const card = $('#event-card');
     if (!card.hidden) {
       card.querySelector('.lines').insertAdjacentHTML('beforeend', `<div>${esc(e.text)}</div>`);
@@ -687,6 +731,10 @@ export class UI {
         <div><label>Founding settlers</label><select id="opt-cols">${[3, 4, 5, 6, 7, 8].map((n) => `<option ${n === 5 ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
       </div>
       <div class="row">
+        <div style="flex:1"><label>Land</label><select id="opt-biome">${Object.entries(BIOMES).map(([k, v]) => `<option value="${k}">${v.icon} ${esc(v.name)}</option>`).join('')}</select>
+        <div class="small muted" id="opt-biome-desc">${esc(BIOMES.temperate.desc)}</div></div>
+      </div>
+      <div class="row">
         <div><label>Storyteller</label><select id="opt-story">${Object.entries(STORYTELLERS).map(([k, v]) => `<option value="${k}" ${k === 'fate' ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select></div>
         <div><label>Divine power</label><select id="opt-power"><option value="limited">Earned (Favor)</option><option value="unlimited">Unlimited (sandbox)</option></select></div>
       </div>
@@ -717,8 +765,12 @@ export class UI {
         seed,
         colonists: +$('#opt-cols').value,
         storyteller: $('#opt-story').value,
+        biome: $('#opt-biome').value,
         unlimited: $('#opt-power').value === 'unlimited',
       });
+    });
+    $('#opt-biome')?.addEventListener('change', (e) => {
+      $('#opt-biome-desc').textContent = BIOMES[e.target.value].desc;
     });
     $('#opt-cancel')?.addEventListener('click', () => {
       m.hidden = true;

@@ -1,5 +1,5 @@
 // Jobs are short scripts of "toils" (goto, work, act, attack) that a creature runs in order.
-import { BUILDINGS, ITEMS, RAW_FOOD, P, T, CROPS, TICKS_PER_HOUR } from './defs.js';
+import { BUILDINGS, ITEMS, RAW_FOOD, P, T, CROPS, TICKS_PER_HOUR, SPECIES, BIOMES } from './defs.js';
 import { hasCommandment, breakCommandment } from './society.js';
 import { findPath, isAdjacent } from './path.js';
 import { CROP_IDS } from './world.js';
@@ -104,7 +104,7 @@ const TOILS = {
     const d = cheb(p.x, p.y, target.x, target.y);
     if (d > range) {
       if (!p.path || !p.path.length || t.ticks % 15 === 0) {
-        const r = findPath(world, hereOf(world, p), { goal: world.idx(target.x, target.y), adjacent: true, maxNodes: 5000 });
+        const r = findPath(world, hereOf(world, p), { goal: world.idx(target.x, target.y), adjacent: true, maxNodes: p.kind === 'animal' ? 2000 : 5000 });
         if (!r) return FAIL;
         p.path = r.path;
       }
@@ -425,7 +425,7 @@ export function jobSow(sim, p) {
   // in the cold only hardy crops can go in the ground
   const cold = !sim.env.growing;
   if (cold && sim.env.temperature < -4) return null;
-  const sowable = (i) => world.farm[i] && (!cold || CROPS[CROP_IDS[world.farm[i]]]?.hardy);
+  const sowable = (i) => world.farm[i] && (!cold || CROPS[CROP_IDS[world.farm[i]]]?.hardy) && !world.flooded.has(i);
   const r = findPath(world, hereOf(world, p), {
     match: (i) => sowable(i) && world.plant[i] === P.NONE && !world.isReserved('farm:' + i, p.id) && world.fire[i] <= 0,
     maxNodes: 6000,
@@ -735,7 +735,8 @@ export function jobHunt(sim, p) {
   const c = world.center;
   let best = null, bd = 38;
   for (const a of world.pawns) {
-    if (a.dead || a.kind !== 'animal' || a.species === 'wolf' || a.tamed) continue;
+    if (a.dead || a.left || a.leaving || a.kind !== 'animal' || a.species === 'wolf' || a.tamed) continue;
+    if (SPECIES[a.species].mythic || SPECIES[a.species].pest) continue;
     if (a.species === 'boar' && p.skills.combat < 6 && !p.gear.weapon) continue;
     if (world.isReserved('hunt:' + a.id, p.id)) continue;
     const d = cheb(a.x, a.y, c.x, c.y);
@@ -776,7 +777,7 @@ export function jobTend(sim, p) {
         if (target.dead) return false;
         const herbs = world.inventory.herbs > 0;
         if (herbs) world.inventory.herbs--;
-        const q = Math.min(1, 0.35 + p.skills.medicine * 0.04 + (herbs ? 0.25 : 0) + (knows(sim, 'medicine') ? 0.2 : 0));
+        const q = Math.min(1, 0.35 + p.skills.medicine * 0.04 + (herbs ? 0.25 : 0) + (knows(sim, 'medicine') ? 0.2 : 0) + (sim.artifacts?.includes('healerbowl') ? 0.15 : 0));
         target.bleeding *= 1 - q;
         for (const inj of target.injuries) inj.tended = true;
         target.tendQuality = q;
@@ -1008,7 +1009,7 @@ export function jobResearch(sim, p) {
     {
       k: 'work', ticks: 240, skill: 'social',
       onTick: () => {
-        addResearch(sim, researchRate(p) * 0.04);
+        addResearch(sim, researchRate(p) * 0.04 * (sim.artifacts?.includes('starchart') ? 1.25 : 1));
         return RUNNING;
       },
       done: () => gainSkill(p, 'crafting', 0.5),
@@ -1037,7 +1038,8 @@ export function jobFish(sim, p) {
     {
       k: 'work', ticks: 200,
       done: () => {
-        const catchQ = Math.max(0, Math.round(sim.rng.range(0.5, 2.5) + p.skills.farming * 0.12 + (sim.season === 3 ? -1 : 0)));
+        const fishy = (BIOMES[sim.options.biome] ?? BIOMES.temperate).fish;
+        const catchQ = Math.max(0, Math.round((sim.rng.range(0.5, 2.5) + p.skills.farming * 0.12 + (sim.season === 3 ? -1 : 0)) * fishy));
         if (catchQ > 0) p.carry = { type: 'fish', qty: catchQ };
       },
     },

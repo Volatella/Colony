@@ -31,6 +31,9 @@ export class World {
     this.center = { x: w >> 1, y: h >> 1 };
     this.marks = new Set(); // trees marked for clearing
     this.blessed = new Set(); // tiles blessed by the Director (crops grow faster, yield more)
+    this.flooded = new Map(); // tile index -> tick the flood water recedes
+    this.ruins = []; // { id, x, y, explored, style } — 2x2 remains of an older age
+    this.ruinTiles = new Set();
   }
 
   idx(x, y) {
@@ -56,10 +59,11 @@ export class World {
     let c = TERRAIN[this.terrain[i]].cost;
     if (this.plant[i] === P.TREE) c += 0.5;
     if (this.snowLevel > 0.3 && this.terrain[i] > 1) c += this.snowLevel * 0.6;
+    if (this.flooded.size && this.flooded.has(i)) c += 2;
     return c;
   }
   buildable(i) {
-    return TERRAIN[this.terrain[i]].buildable && this.buildingAt[i] < 0 && this.farm[i] === 0;
+    return TERRAIN[this.terrain[i]].buildable && this.buildingAt[i] < 0 && this.farm[i] === 0 && !this.ruinTiles.has(i);
   }
   setTerrain(i, t) {
     if (this.terrain[i] === t) return;
@@ -261,7 +265,8 @@ export class World {
 
 // ================================================================ worldgen
 
-export function generateWorld(world, rng) {
+export function generateWorld(world, rng, biome = null) {
+  const bElev = biome?.elev ?? 0, bMoist = biome?.moist ?? 0, bTrees = biome?.trees ?? 1;
   const { w, h } = world;
   const elev = makeNoise(rng.int(1, 1e9));
   const moist = makeNoise(rng.int(1, 1e9));
@@ -280,8 +285,8 @@ export function generateWorld(world, rng) {
       let e = elev(nx * 5, ny * 5, 5);
       // edge bias toward mountains on one side
       const side = [nx, 1 - nx, ny, 1 - ny][mountainSide];
-      e += Math.max(0, 0.28 - side) * 1.6;
-      const m = moist(nx * 4 + 10, ny * 4 + 10, 4);
+      e += Math.max(0, 0.28 - side) * 1.6 + bElev;
+      const m = moist(nx * 4 + 10, ny * 4 + 10, 4) + bMoist;
       let t = T.GRASS;
       if (e < 0.3) t = T.DEEP;
       else if (e < 0.35) t = T.WATER;
@@ -305,8 +310,8 @@ export function generateWorld(world, rng) {
       // vegetation
       if (t === T.GRASS || t === T.SOIL || t === T.MARSH) {
         const f = forest(nx * 7 + 3, ny * 7 + 3, 4);
-        if (f > 0.56 && rng.chance(0.6)) world.setPlant(i, P.TREE, rng.range(0.6, 1));
-        else if (f > 0.47 && rng.chance(0.08)) world.setPlant(i, P.TREE, rng.range(0.3, 1));
+        if (f > 0.56 && rng.chance(0.6 * bTrees)) world.setPlant(i, P.TREE, rng.range(0.6, 1));
+        else if (f > 0.47 && rng.chance(0.08 * bTrees)) world.setPlant(i, P.TREE, rng.range(0.3, 1));
         else if (rng.chance(0.012)) world.setPlant(i, P.BUSH, rng.range(0, 1));
       }
     }

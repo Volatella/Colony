@@ -1,6 +1,6 @@
 // The Simulation ties everything together and advances the world one tick (one game minute) at a time.
 import {
-  TICKS_PER_HOUR, TICKS_PER_DAY, DAYS_PER_SEASON, DAYS_PER_YEAR, SEASONS, SPECIES, BUILDINGS, TRAITS, T, P,
+  TICKS_PER_HOUR, TICKS_PER_DAY, DAYS_PER_SEASON, DAYS_PER_YEAR, SEASONS, SPECIES, BUILDINGS, TRAITS, T, P, BIOMES,
 } from './defs.js';
 import { RNG } from './rng.js';
 import { World, generateWorld, CROP_IDS } from './world.js';
@@ -24,6 +24,8 @@ import { makeSociety, hourlySociety, dailySociety, societyMood, tryRepent, elect
 import { makeFactions, hourlyFactions, dailyFactions, pickRaider, pickTrader, onRaidStart, changeAttitude, factionById, carryOffCaptive } from './factions.js';
 import { towerVolley } from './combat.js';
 import { makeTech, knows } from './tech.js';
+import { makeDisasters, tickDisasters } from './catastrophes.js';
+import { placeRuins, tickWilds, dailyWilds, beastSlain } from './wilds.js';
 
 const DISEASES = {
   flu: { name: 'Flu', rate: 0.012, imm: 0.022, drain: 0.15, contagion: 0.02 },
@@ -37,7 +39,8 @@ const SKILL_TITLES = {
 
 export class Simulation {
   constructor(opts = {}) {
-    this.options = { width: 120, height: 80, colonists: 5, popCap: 30, seed: (Math.random() * 1e9) | 0, ...opts };
+    this.options = { width: 120, height: 80, colonists: 5, popCap: 30, seed: (Math.random() * 1e9) | 0, biome: 'temperate', ...opts };
+    if (!BIOMES[this.options.biome]) this.options.biome = 'temperate';
     this.seed = this.options.seed;
     this.rng = new RNG(this.seed);
     this.world = new World(this.options.width, this.options.height);
@@ -50,6 +53,9 @@ export class Simulation {
     this.storyteller = makeStoryteller();
     this.society = makeSociety();
     this.tech = makeTech();
+    this.disasters = makeDisasters();
+    this.artifacts = [];
+    this.onBeastSlain = (a) => beastSlain(this, a);
     // a separate stream so neighbours don't perturb world generation
     this.factions = makeFactions(new RNG((this.seed ^ 0x5f3759df) >>> 0));
     if (opts.storyteller) this.storyteller.mode = opts.storyteller;
@@ -94,7 +100,9 @@ export class Simulation {
   // ------------------------------------------------------------ setup
   init() {
     const { world, rng } = this;
-    generateWorld(world, rng);
+    const biome = BIOMES[this.options.biome];
+    generateWorld(world, rng, biome);
+    placeRuins(this);
     const c = world.center;
     for (let k = 0; k < this.options.colonists; k++) {
       const tile = this.findNear(c.x, c.y, 3);
@@ -106,17 +114,20 @@ export class Simulation {
     const cols = world.colonists();
     for (const a of cols) for (const b of cols) if (a !== b) changeOpinion(a, b, rng.int(-5, 20));
     // wildlife
-    for (let k = 0; k < 3; k++) this.spawnAnimals('deer', rng.int(3, 6), null, null, false, true);
-    this.spawnAnimals('boar', rng.int(2, 3), null, null, false, true);
-    this.spawnAnimals('wolf', rng.int(2, 3), null, null, false, true);
+    const fauna = (s, n) => Math.max(s === 'boar' ? 0 : 1, Math.round(n * (biome.animals[s] ?? 1)));
+    for (let k = 0; k < 3; k++) this.spawnAnimals('deer', fauna('deer', rng.int(3, 6)), null, null, false, true);
+    this.spawnAnimals('boar', fauna('boar', rng.int(2, 3)), null, null, false, true);
+    this.spawnAnimals('wolf', fauna('wolf', rng.int(2, 3)), null, null, false, true);
     this.env.temperature = computeTemperature(this);
     updateColonyNeeds(this);
     planProjects(this); // stockpile
     planProjects(this); // campfire site
     // starting supplies, already in the stockpile
     Object.assign(world.inventory, { wood: 70, meal: 20, grain: 25, berries: 10, herbs: 6, stone: 10 });
+    for (const [k, n] of Object.entries(biome.start)) world.inventory[k] = (world.inventory[k] ?? 0) + n;
     electLeader(this);
-    this.log(`${cols.length} settlers arrive in an untamed land and name their camp ${this.colonyName}.`, 'info');
+    const land = { temperate: 'a land of deep forests', tundra: 'a cold, wind-scoured tundra', arid: 'a sun-baked steppe', marsh: 'a wet and misty fenland' }[this.options.biome];
+    this.log(`${cols.length} settlers arrive in ${land} and name their camp ${this.colonyName}.`, 'info');
     this.log('You are the Director. They cannot see you — but they will feel you.', 'divine');
     this.recordStats();
   }
@@ -155,6 +166,8 @@ export class Simulation {
       for (const m of due) this.meteorImpact(m.tile);
     }
     tickStoryteller(this);
+    tickDisasters(this);
+    tickWilds(this);
     if (this.tick % 60 === 30) towerVolley(this);
     for (const e of this.effects) e.t++;
     if (this.tick % 10 === 0) this.effects = this.effects.filter((e) => e.t < e.life);
@@ -278,7 +291,7 @@ export class Simulation {
       const shelter = world.shelterAt(i);
       // clothing and shelter keep out the cold; only shade and water help with heat
       // a hearth burning in the hut, and a fur parka, keep the worst of winter out
-      const hearth = shelter && this.colony.hearthLit ? 12 : 0;
+      const hearth = (shelter && this.colony.hearthLit ? 12 : 0) + (shelter && this.artifacts.includes('emberstone') ? 6 : 0);
       const coat = p.gear?.coat ? 14 : 0;
       const effCold = temp + 10 + heat + (shelter ? 16 : 0) + hearth + coat + (p.asleep || p.inBed ? 4 : 0);
       const effHeat = temp + heat * 0.5 - (shelter ? 7 : 0) - (world.terrain[i] <= T.WATER ? 8 : 0);
@@ -442,6 +455,7 @@ export class Simulation {
     if (wm < 0) add('Gloomy weather', wm);
     if (hasCondition(this, 'aurora')) add('Gazing at the aurora', 8);
     if (hasCondition(this, 'eclipse')) add('The sun has vanished', -8);
+    if (hasCondition(this, 'ashfall')) add('Ash-choked sky', -4);
     if (p.partner) {
       const o = this.world.getPawn(p.partner);
       if (o && !o.dead) add(p.spouse ? 'Married' : 'In a relationship', p.spouse ? 6 : 4);
@@ -495,11 +509,8 @@ export class Simulation {
       }
       this.log(`${s} has come.`, 'info');
     }
-    // wildlife migrates in and breeds
-    const deer = world.pawns.filter((p) => !p.dead && p.species === 'deer').length;
-    if (deer < 8 && rng.chance(0.35)) this.spawnAnimals('deer', rng.int(2, 5), null, null, false, true);
-    const wolves = world.pawns.filter((p) => !p.dead && p.species === 'wolf').length;
-    if (wolves < 2 && rng.chance(0.15)) this.spawnAnimals('wolf', 2, null, null, false, true);
+    // wildlife breeds, migrates and follows the herds; ruins, beasts and relics
+    dailyWilds(this);
     // manhunting rages burn out
     for (const a of world.pawns) {
       if (a.manhunter && a.manhunterUntil && a.manhunterUntil < this.tick) a.manhunter = false;

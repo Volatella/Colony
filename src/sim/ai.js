@@ -9,6 +9,8 @@ import {
 } from './jobs.js';
 import { an } from './text.js';
 import { carryOffCaptive, wardenTalk, prisoners } from './factions.js';
+import { jobExplore } from './wilds.js';
+import { tornadoNear, ratsFeed } from './catastrophes.js';
 import { gatheringCalls, jobAttend, isRestDay, hasCommandment, wantsToDesecrate, jobDesecrate } from './society.js';
 
 export function isHostileTo(a, b) {
@@ -17,6 +19,9 @@ export function isHostileTo(a, b) {
   if (a.mental?.type === 'berserk' || b.mental?.type === 'berserk') return true;
   if (a.faction === 'raiders') return b.faction === 'colony' || b.faction === 'traders' || b.faction === 'allies';
   if (b.faction === 'raiders') return a.faction === 'colony' || a.faction === 'traders' || a.faction === 'allies';
+  // vermin in the stores are everyone's enemy
+  if (a.kind === 'animal' && SPECIES[a.species].pest) return b.kind === 'human' && b.faction === 'colony' && !b.child;
+  if (b.kind === 'animal' && SPECIES[b.species].pest) return a.kind === 'human' && a.faction === 'colony' && !a.child;
   if (a.kind === 'animal' && a.manhunter) return b.kind === 'human';
   if (b.kind === 'animal' && b.manhunter) return a.kind === 'human';
   return false;
@@ -66,6 +71,7 @@ const WORK = [
   { key: 'equip', pri: 6, skill: null, when: (s, p) => (!p.gear.tool && s.world.inventory.tools > 0) || (!p.gear.weapon && s.world.inventory.weapons > 0) || (!p.gear.bow && s.world.inventory.bows > 0 && p.skills.combat >= 3) || (!p.gear.coat && s.world.inventory.parkas > 0), fn: jobEquip },
   { key: 'warden', pri: 7, skill: 'social', when: (s, p) => s.colony.prisoners > 0 && !p.child, fn: jobWarden },
   { key: 'forage', pri: 5, skill: 'farming', when: (s) => s.colony.wantFood, fn: jobForage },
+  { key: 'explore', pri: 9, skill: 'social', when: (s, p) => s.colony.exploreRuins && !p.child && p.hp > 70, fn: jobExplore },
   { key: 'haul', pri: 4, skill: null, when: (s) => s.world.items.size > 0, fn: jobHaul },
 ];
 
@@ -85,10 +91,18 @@ export function chooseColonistJob(sim, p) {
   if (threat) {
     const coward = hasTrait(p, 'coward');
     const allies = sim.world.pawnsNear(p.x, p.y, 8, (o) => o !== p && o.faction === 'colony' && o.kind === 'human' && !o.downed && !o.child).length;
+    // a legend is only faced with friends at your side or a bow in hand
+    const legend = threat.kind === 'animal' && SPECIES[threat.species].mythic;
     const fighter = !p.child && !coward && p.hp > 45 &&
-      (hasTrait(p, 'brave') || p.skills.combat >= 4 || p.gear.weapon || allies >= 2 || cheb(p.x, p.y, threat.x, threat.y) <= 1);
+      (legend ? allies >= 3 || (p.gear.bow && cheb(p.x, p.y, threat.x, threat.y) > 2) :
+        hasTrait(p, 'brave') || p.skills.combat >= 4 || p.gear.weapon || allies >= 2 || cheb(p.x, p.y, threat.x, threat.y) <= 1);
     if (fighter) return jobFight(sim, p, threat);
     const flee = jobFlee(sim, p, threat);
+    if (flee) return flee;
+  }
+  const twister = tornadoNear(sim, p, 6);
+  if (twister) {
+    const flee = jobFlee(sim, p, twister);
     if (flee) return flee;
   }
 
@@ -253,10 +267,32 @@ export function leaveMapJob(sim, p, label = 'Leaving') {
 
 // ------------------------------------------------------------------ animals
 
+/** Rats make for the nearest store and gnaw at the food inside, fighting only when cornered. */
+function ratJob(sim, a) {
+  const { world, rng } = sim;
+  if (a.hp < a.maxHp && a.lastHitBy) {
+    const foe = world.getPawn(a.lastHitBy);
+    if (foe && !foe.dead && cheb(a.x, a.y, foe.x, foe.y) <= 1) return makeJob('fight', 'Biting', [{ k: 'attack', target: foe.id, range: 1, timeout: 120 }], { combat: true });
+  }
+  const stores = [...world.buildings.values()].filter((b) => b.built && BUILDINGS[b.type].storage);
+  if (!stores.length) return null;
+  const b = stores.reduce((best, o) => (cheb(a.x, a.y, o.x, o.y) < cheb(a.x, a.y, best.x, best.y) ? o : best));
+  const tile = world.idx(b.x + rng.int(0, BUILDINGS[b.type].w - 1), b.y + rng.int(0, BUILDINGS[b.type].h - 1));
+  return makeJob('gnaw', 'Gnawing at the stores', [
+    { k: 'goto', tile, maxNodes: 4000 },
+    { k: 'work', ticks: 90, done: () => ratsFeed(sim, a) },
+  ]);
+}
+
 export function chooseAnimalJob(sim, a) {
   const { world, rng } = sim;
   if (a.downed) return null;
   const sp = SPECIES[a.species];
+  if (a.leaving) return leaveMapJob(sim, a, 'Leaving');
+  if (sp.pest) {
+    const j = ratJob(sim, a);
+    if (j) return j;
+  }
   // badly hurt animals run for it
   if (a.hp < a.maxHp * 0.4) {
     const foe = a.lastHitBy ? world.getPawn(a.lastHitBy) : null;
@@ -282,9 +318,9 @@ export function chooseAnimalJob(sim, a) {
   if (sp.predator && a.needs.food < 0.45) {
     // eat meat lying around
     for (const [i, st] of world.items) {
-      if (st.type === 'meat' && cheb(a.x, a.y, world.tx(i), world.ty(i)) < 20) {
+      if (st.type === 'meat' && cheb(a.x, a.y, world.tx(i), world.ty(i)) < 20 && !(a.unreachable?.['m' + i] > sim.tick)) {
         return makeJob('eat', 'Eating', [
-          { k: 'goto', tile: i },
+          { k: 'goto', tile: i, maxNodes: 2000 },
           {
             k: 'work', ticks: 60,
             done: () => {
@@ -292,11 +328,13 @@ export function chooseAnimalJob(sim, a) {
               if (got && got.type === 'meat') a.needs.food = Math.min(1, a.needs.food + got.qty * 0.25);
             },
           },
-        ]);
+        ], { onEnd: (s2, _a, reason) => {
+          if (reason === 'failed') a.unreachable = { ...(a.unreachable || {}), ['m' + i]: s2.tick + 3000 };
+        } });
       }
     }
     // wild predators hunt game; they only turn on people when they become manhunters
-    const prey = nearestOf(sim, a, (o) => o.kind === 'animal' && o.species !== 'wolf' && !(a.unreachable?.[o.id] > sim.tick), 35);
+    const prey = nearestOf(sim, a, (o) => o.kind === 'animal' && o.species !== 'wolf' && !o.leaving && !SPECIES[o.species].mythic && !SPECIES[o.species].pest && !(a.unreachable?.[o.id] > sim.tick), 35);
     if (prey) {
       return makeJob('hunt', 'Hunting', [{ k: 'attack', target: prey.id, range: 1, timeout: 500, finish: true }], {
         combat: true,
@@ -308,7 +346,13 @@ export function chooseAnimalJob(sim, a) {
     }
   }
   // graze / wander around home
-  const home = a.home ?? { x: a.x, y: a.y };
+  let home = a.home ?? { x: a.x, y: a.y };
+  // a far-off home (wolves trailing a herd) is approached in short hops, keeping paths cheap
+  const far = cheb(a.x, a.y, home.x, home.y);
+  if (far > 12) {
+    const k = 10 / far;
+    home = { x: Math.round(a.x + (home.x - a.x) * k), y: Math.round(a.y + (home.y - a.y) * k) };
+  }
   const tile = randomNearbyTile(sim, home.x + rng.int(-3, 3), home.y + rng.int(-3, 3), 7);
   if (tile == null) return makeJob('idle', 'Resting', [{ k: 'work', ticks: 60 }]);
   return makeJob('graze', sp.predator ? 'Prowling' : 'Grazing', [

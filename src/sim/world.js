@@ -17,6 +17,7 @@ export class World {
     this.farm = new Uint8Array(n); // 0 = none, else index into CROP_IDS
     this.fire = new Float32Array(n);
     this.irrigated = new Uint8Array(n); // irrigation ditches dug along fields
+    this.fish = new Uint8Array(n); // fish stocks on deep water (0-90)
     this.snowLevel = 0;
     this.buildingAt = new Int32Array(n).fill(-1);
     this.items = new Map(); // tile index -> { type, qty }
@@ -275,7 +276,10 @@ export function generateWorld(world, rng, biome = null) {
   const forest = makeNoise(rng.int(1, 1e9));
   // a mountain range along one side, a lake/river somewhere else
   const mountainSide = rng.int(0, 3);
-  const riverAxis = rng.chance(0.6);
+  const sea = !!biome?.sea;
+  // the sea lies across the river's course, so the river runs down into it
+  const seaSide = sea ? (mountainSide < 2 ? 2 : 0) + rng.int(0, 1) : -1;
+  const riverAxis = rng.chance(0.6) || sea;
   const riverOffset = rng.range(0.25, 0.75);
   const riverNoise = makeNoise(rng.int(1, 1e9));
 
@@ -287,6 +291,8 @@ export function generateWorld(world, rng, biome = null) {
       // edge bias toward mountains on one side
       const side = [nx, 1 - nx, ny, 1 - ny][mountainSide];
       e += Math.max(0, 0.28 - side) * 1.6 + bElev;
+      const sd = sea ? [nx, 1 - nx, ny, 1 - ny][seaSide] : 1;
+      if (sea) e -= Math.max(0, 0.24 - sd) * 2.2;
       const m = moist(nx * 4 + 10, ny * 4 + 10, 4) + bMoist;
       let t = T.GRASS;
       if (e < 0.3) t = T.DEEP;
@@ -297,6 +303,8 @@ export function generateWorld(world, rng, biome = null) {
       else if (m > 0.62 && e < 0.45) t = T.MARSH;
       else if (m > 0.56) t = T.SOIL;
       else if (m < 0.33) t = T.SAND;
+      // a long beach above the tideline
+      if (sea && sd < 0.175 && (t === T.GRASS || t === T.SOIL || t === T.DIRT || t === T.MARSH)) t = T.SAND;
       // river
       if (riverAxis && t !== T.ROCK && t !== T.ORE) {
         const along = mountainSide < 2 ? ny : nx;
@@ -332,6 +340,9 @@ export function generateWorld(world, rng, biome = null) {
       }
     }
     score -= Math.hypot(x - w / 2, y - h / 2) * 0.6;
+    // a coastal colony settles within sight of the sea
+    // ...and not so far from the hills that there is no stone to be had
+    if (sea) score -= Math.abs([x / w, 1 - x / w, y / h, 1 - y / h][seaSide] - 0.33) * 90 + Math.max(0, [x / w, 1 - x / w, y / h, 1 - y / h][mountainSide] - 0.4) * 120;
     if (score > bestScore) {
       bestScore = score;
       best = { x, y };

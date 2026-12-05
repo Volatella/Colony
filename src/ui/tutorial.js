@@ -79,6 +79,18 @@ export const STEPS = [
     log: (e) => /set out to found/.test(e.text),
   },
   {
+    id: 'boat',
+    title: 'Boats',
+    text: 'The colony has a fishing boat. A settler takes it out to the deep fishing grounds, where the catch is far richer than from the shore, and rows home with it. The fleet is listed in the <b>Colony</b> tab. Grounds that are fished hard thin out for a while.',
+    log: (e) => /built a fishing boat/.test(e.text),
+  },
+  {
+    id: 'squall',
+    title: 'Squall!',
+    text: 'Squalls whip up the open water. Boats caught out may capsize, and their crews must swim for it. A <b>Lighthouse</b> (Navigation) warns the boats in time. <b>Calm the Waters</b> ends a squall at once.',
+    log: (e) => /squall blows in/.test(e.text),
+  },
+  {
     id: 'tech',
     title: 'Knowledge',
     text: 'Settlers research at the desk on their own. Open the <b>Tech</b> tab (<kbd>T</kbd>) to choose what they study next and lead them through the ages.',

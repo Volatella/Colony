@@ -1,6 +1,7 @@
 // Knowledge: research eras (stone → bronze → iron) and the technologies that unlock buildings,
 // recipes and bonuses. The colony chooses its own studies; the Director can nudge its minds.
-import { TICKS_PER_DAY } from './defs.js';
+import { TICKS_PER_DAY, BIOMES } from './defs.js';
+import { hasCoast } from './seas.js';
 
 export const ERAS = ['Stone Age', 'Bronze Age', 'Iron Age'];
 /** How many technologies of the previous era must be known to enter the next. */
@@ -19,11 +20,13 @@ export const TECHS = [
   { id: 'bronze', era: 1, cost: 130, name: 'Bronze Working', icon: '⚒', desc: 'A smithy crafts tools, spears and bows twice as fast.' },
   { id: 'weaving', era: 1, cost: 90, name: 'Weaving', icon: '⌇', desc: 'Flax fields and a loom: cloth for fine clothes that lift the spirits and keep off the chill.' },
   { id: 'irrigation', era: 1, cost: 100, name: 'Irrigation', icon: '≈', desc: 'Ditches carry water from rivers and wells to the fields. Irrigated crops ignore drought and grow faster.' },
+  { id: 'boats', era: 1, cost: 100, req: 'fishing', name: 'Boatbuilding', icon: '⛵', desc: 'A dock on open water and fishing boats that work the deep grounds, where the catch is far richer than from the shore. Trade barges tie up at the dock.' },
   { id: 'trade', era: 1, cost: 110, name: 'Coinage & Trade', icon: '⚖', desc: 'A market stall: surplus is sold for silver on market days, silver buys what is lacking, and caravans pay better.' },
   // ---- iron
   { id: 'iron', era: 2, cost: 200, name: 'Iron Working', icon: '⚔', desc: 'Iron tools and blades: tools speed work more, spears cut deeper.' },
   { id: 'medicine', era: 2, cost: 180, name: 'Herbal Medicine', icon: '✚', desc: 'Better doctoring: wounds are tended far more skilfully, disease is beaten sooner.' },
   { id: 'masonry', era: 2, cost: 170, name: 'Masonry', icon: '▦', desc: 'Stone houses: three beds, warm, and they do not burn.' },
+  { id: 'navigation', era: 2, cost: 170, req: 'boats', name: 'Navigation', icon: '✵', desc: 'A lighthouse that warns the boats of squalls, and the craft to sail the market\'s goods to distant neighbours for better prices.' },
   { id: 'rotation', era: 2, cost: 160, name: 'Crop Rotation', icon: '↻', desc: 'Fields yield a third more at harvest.' },
 ];
 export const TECH_BY_ID = Object.fromEntries(TECHS.map((t) => [t.id, t]));
@@ -49,7 +52,7 @@ export function eraOf(sim) {
 
 export function available(sim) {
   const era = eraOf(sim);
-  return TECHS.filter((t) => t.era <= era && !sim.tech.known.includes(t.id));
+  return TECHS.filter((t) => t.era <= era && !sim.tech.known.includes(t.id) && (!t.req || sim.tech.known.includes(t.req)));
 }
 
 /** The colony's own judgement of what to study next. */
@@ -68,6 +71,11 @@ function colonyChoice(sim) {
     if (t.id === 'irrigation') s += sim.options?.biome === 'arid' ? 9 : sim.env?.conditions?.some((x) => x.type === 'drought') ? 6 : 0;
     if (t.id === 'trade') s += (sim.world?.storedTotal() ?? 0) > (sim.world?.storageCapacity() ?? 1) * 0.6 ? 4 : 1;
     if (t.id === 'weaving') s += (c.avgMood ?? 50) < 50 ? 3 : 1;
+    if (t.id === 'boats' || t.id === 'navigation') {
+      const sea = BIOMES[sim.options?.biome]?.sea;
+      // inland, boats are a luxury studied once the essentials are known
+      s += sea ? (t.id === 'boats' ? 9 : 4) : sim.seas && hasCoast(sim) ? -4 : -30;
+    }
     return s;
   };
   return opts.sort((a, b) => score(b) - score(a))[0];

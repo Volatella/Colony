@@ -1,6 +1,7 @@
 // Saving and loading a simulation as JSON. Jobs hold closures, so they are dropped:
 // every creature simply chooses a fresh job after loading.
 import { makeDomains } from './director.js';
+import { initFish } from './seas.js';
 
 export const SAVE_VERSION = 1;
 
@@ -54,6 +55,7 @@ export function serialize(sim) {
     tech: clone(sim.tech),
     disasters: clone(sim.disasters),
     legacy: clone(sim.legacy),
+    seas: clone(sim.seas),
     artifacts: [...sim.artifacts],
     goal: clone(sim.goal),
     lastRaidFrom: sim.lastRaidFrom ?? null,
@@ -73,6 +75,7 @@ export function serialize(sim) {
       farm: encodeTyped(w.farm),
       fire: encodeTyped(w.fire),
       irrigated: encodeTyped(w.irrigated),
+      fish: encodeTyped(w.fish),
       buildingAt: encodeTyped(w.buildingAt),
       items: [...w.items.entries()],
       corpses: clone(w.corpses),
@@ -111,6 +114,7 @@ export function restoreInto(sim, json) {
   if (d.tech) sim.tech = d.tech;
   if (d.disasters) sim.disasters = d.disasters;
   if (d.legacy) sim.legacy = d.legacy;
+  if (d.seas) sim.seas = d.seas;
   sim.artifacts = d.artifacts ?? [];
   if (d.goal) sim.goal = d.goal;
   if (!sim.director.domains) sim.director.domains = makeDomains();
@@ -133,6 +137,8 @@ export function restoreInto(sim, json) {
   w.farm = decodeTyped(s.farm);
   w.fire = decodeTyped(s.fire);
   if (s.irrigated) w.irrigated = decodeTyped(s.irrigated);
+  if (s.fish) w.fish = decodeTyped(s.fish);
+  else initFish(sim);
   w.buildingAt = decodeTyped(s.buildingAt);
   w.items = new Map(s.items);
   w.corpses = s.corpses;

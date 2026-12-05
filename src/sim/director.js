@@ -16,6 +16,7 @@ export const POWER_TIER = {
   fertile: 2, flood: 2, unearth: 2,
   meteor: 2, plague: 2, tornado: 2, enmity: 2, darkage: 2, bigraid: 3, quake: 3, eruption: 3, beast: 3,
   turncoat: 2, revelation: 2, madness: 2, fertility: 2, exodus: 2,
+  squall: 2, leviathan: 3,
 };
 
 /** Powers a scenario forbids. */
@@ -217,6 +218,9 @@ export const ACHIEVEMENTS = [
   { id: 'daughter', name: 'A Daughter Village', icon: '⌂', desc: 'Settlers leave to found a village of their own.', check: (s) => (s.legacy?.daughters ?? 0) > 0 },
   { id: 'herder', name: 'Good Shepherds', icon: '♈', desc: 'The colony keeps twelve head of livestock.', check: (s) => s.world.pawns.filter((a) => a.tamed && !a.dead && !a.left && a.species !== 'wolf').length >= 12 },
   { id: 'merchant', name: 'Merchant Princes', icon: '⚖', desc: 'Earn 1000 silver at the market.', check: (s) => (s.stats.silverEarned ?? 0) >= 1000 },
+  { id: 'harbour', name: 'Harbour Town', icon: '⚓', desc: 'Keep three boats at once.', check: (s) => (s.seas?.boats.length ?? 0) >= 3 },
+  { id: 'fishers', name: 'Fishers of the Deep', icon: '⋈', desc: 'Land 400 fish from the boats.', check: (s) => (s.seas?.catch ?? 0) >= 400 },
+  { id: 'seaslayer', name: 'Slayer of the Deep', icon: '𝔏', desc: 'Kill the Leviathan.', check: (s) => (s.stats.leviathans ?? 0) > 0 },
   { id: 'green', name: 'Water in the Desert', icon: '≈', desc: 'Irrigate fifty field tiles on the arid steppe.', check: (s) => s.options.biome === 'arid' && (s.stats.ditches ?? 0) >= 50 },
 ];
 

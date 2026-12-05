@@ -101,6 +101,8 @@ const DEEDS = [
   [/have married|are now married|married/, 'Married', 3],
   [/has come of age/, 'Came of age', 1],
   [/searched the ruins|explored the ruins/, 'Explored the old ruins', 3],
+  [/has built a fishing boat/, 'Built a fishing boat', 2],
+  [/swims .*to shore, half drowned/, 'Survived a shipwreck', 3],
 ];
 
 /** Called for every chronicle entry. */
@@ -125,7 +127,7 @@ export function onChronicle(sim, e) {
 const NOTABLE = [
   /^Victory|^Defeat/, /ancient relic/, /has been slain/, /^Raiders!.*led by/, /enters the .* Age/, /^Discovery!/, /chosen to lead/,
   /colony has fallen/, /set out to found/, /waters rise|tornado touches|mountain splits|locust swarm|plague rats|eruption|ash winter|ash-choked/i,
-  /prophet/, /heirloom/, /^Faith milestone/, /Great Temple|temple now stands/, /alliance/, /is now hostile/,
+  /prophet/, /heirloom/, /fishing boat|capsizes|never comes home|squall blows in|Longboats|Leviathan|lighthouse/i, /^Faith milestone/, /Great Temple|temple now stands/, /alliance/, /is now hostile/,
 ];
 
 // ------------------------------------------------------------------ deaths and heirlooms
@@ -280,7 +282,8 @@ function snapshot(sim) {
   return {
     year: sim.year, pop: sim.world.colonists().length, births: sim.stats.births, deaths: sim.stats.deaths, raids: sim.stats.raids ?? 0,
     catastrophes: sim.stats.catastrophes ?? 0, legends: sim.stats.legends ?? 0, relics: sim.artifacts.length, techs: sim.tech.known.length,
-    grace: sim.director.grace, wrath: sim.director.wrath, era: eraOf(sim), silver: sim.stats.silverEarned ?? 0, exoduses: sim.stats.exoduses ?? 0, events: [],
+    grace: sim.director.grace, wrath: sim.director.wrath, era: eraOf(sim), silver: sim.stats.silverEarned ?? 0, exoduses: sim.stats.exoduses ?? 0,
+    boats: sim.seas?.built ?? 0, lost: sim.seas?.lost ?? 0, catch: sim.seas?.catch ?? 0, events: [],
   };
 }
 
@@ -298,6 +301,9 @@ export function summarizeYear(sim, start, end = snapshot(sim)) {
   if (d('relics') > 0) lines.push(`${d('relics') === 1 ? 'A relic' : `${d('relics')} relics`} of the old world came home from the ruins.`);
   if (d('techs') > 0) lines.push(`They learned ${d('techs')} new ${d('techs') === 1 ? 'art' : 'arts'}${end.era > start.era ? ` and entered the ${ERAS[end.era]}` : ''}.`);
   if (d('silver') > 0) lines.push(`Their market earned ${d('silver')} silver.`);
+  if (d('boats') > 0) lines.push(`They built ${d('boats') === 1 ? 'a boat' : `${d('boats')} boats`}${d('catch') > 0 ? ` and took ${d('catch')} fish from the deep` : ''}.`);
+  else if (d('catch') > 0) lines.push(`Their boats took ${d('catch')} fish from the deep.`);
+  if (d('lost') > 0) lines.push(`The sea took ${d('lost') === 1 ? 'a boat' : `${d('lost')} boats`}.`);
   if (d('exoduses') > 0) lines.push(`Some of them left to found a village of their own.`);
   const g = d('grace'), w = d('wrath');
   if (g + w > 0) lines.push(g > w * 2 ? 'The Director was kind to them.' : w > g * 2 ? 'The Director\'s wrath fell hard upon them.' : 'The Director both blessed and punished them.');

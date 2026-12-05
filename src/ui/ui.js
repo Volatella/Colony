@@ -730,6 +730,23 @@ export class UI {
       const hungry = herd.filter((a) => a.fed === false).length;
       if (hungry) html += `<div class="small neg">${hungry} animals went unfed: lay in grain or cabbage for the winter.</div>`;
     }
+    const seas = sim.seas;
+    if (seas && (seas.boats.length || seas.built || world.buildingsOf('dock', false).length)) {
+      const where = (b) => {
+        if (b.state === 'voyage') return `sailing to ${esc(b.to ?? 'market')}`;
+        if (b.state === 'out') {
+          const crew = world.getPawn(b.crew);
+          return crew ? `out with ${esc(crew.first)}` : 'out';
+        }
+        return 'at the dock';
+      };
+      html += `<h4>Fleet (${seas.boats.length})</h4>`;
+      for (const b of seas.boats) {
+        const crew = b.state === 'out' ? world.getPawn(b.crew) : null;
+        html += `<div class="list-row" ${crew ? `data-action="select-pawn" data-pawn="${crew.id}"` : ''}><span class="nm">⛵ ${esc(b.name)}</span><span class="small muted">${where(b)}</span></div>`;
+      }
+      html += `<div class="small muted">Fish landed from the boats: ${seas.catch}. Boats built: ${seas.built}${seas.lost ? `, lost at sea: ${seas.lost}` : ''}.${seas.squall ? ' <span class="neg">A squall is raging.</span>' : ''}</div>`;
+    }
     if ((sim.stats.silverEarned ?? 0) > 0 || (sim.stats.ditches ?? 0) > 0) {
       html += `<div class="small muted">${sim.stats.silverEarned ? `Silver earned at market: ${sim.stats.silverEarned}. ` : ''}${sim.stats.ditches ? `Irrigated field tiles: ${sim.stats.ditches}.` : ''}</div>`;
     }

@@ -3,6 +3,7 @@ import { TERRAIN, P, T, BUILDINGS, ITEMS, SPECIES, TICKS_PER_DAY, TICKS_PER_HOUR
 import { WEATHER } from '../sim/environment.js';
 import { CROP_IDS } from '../sim/world.js';
 import { makeNoise } from '../sim/rng.js';
+import { berthOf } from '../sim/seas.js';
 
 export const TILE = 16;
 
@@ -11,6 +12,7 @@ const BIOME_TINT = {
   tundra: { [T.GRASS]: [128, 142, 112], [T.SOIL]: [96, 88, 72], [T.MARSH]: [92, 112, 104] },
   arid: { [T.GRASS]: [150, 146, 78], [T.SOIL]: [128, 96, 60], [T.SAND]: [214, 190, 132] },
   marsh: { [T.GRASS]: [70, 118, 64], [T.SOIL]: [82, 70, 48], [T.MARSH]: [62, 98, 76] },
+  coast: { [T.SAND]: [212, 198, 150], [T.DEEP]: [24, 62, 92], [T.GRASS]: [96, 138, 80] },
 };
 
 const SKIN = ['#f1c9a5', '#e0ac85', '#c68863', '#9c6644', '#7a4e33', '#f5d6bf'];
@@ -276,10 +278,12 @@ export class Renderer {
 
     this.drawSnow(g);
     this.drawFlood(g);
+    this.drawSea(g);
     this.drawBlessed(g);
     this.drawRuins(g);
     this.drawGround(g);
     this.drawBuildings(g);
+    this.drawMooredBoats(g);
     this.drawPlants(g);
     this.drawSmoke(g);
     this.drawCorpses(g);
@@ -399,6 +403,105 @@ export class Renderer {
         const rr = ((h >> 8) % 36) + 2;
         g.fillRect(X + Math.cos(a) * rr, Y + Math.sin(a * 1.3) * rr * 0.8, 1.5, 1.5);
       }
+    }
+  }
+
+  /** Glints that roll across deep water, shoals rippling on the fishing grounds, whitecaps in a squall. */
+  drawSea(g) {
+    const { world } = this.sim;
+    const { x0, y0, x1, y1 } = this.view;
+    const t = this.time;
+    const squall = !!this.sim.seas?.squall;
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        const i = world.idx(x, y);
+        if (world.terrain[i] !== T.DEEP) continue;
+        const h = hash(i * 13 + 5);
+        const X = x * TILE, Y = y * TILE;
+        // a swell that travels across the water
+        const ph = Math.sin(t * 1.3 + x * 0.55 + y * 0.35 + (h % 7));
+        if (ph > 0.75 && h % 3 === 0) {
+          g.fillStyle = `rgba(210,230,245,${(ph - 0.75) * 0.9})`;
+          g.fillRect(X + (h % 9), Y + ((h >> 4) % 12), 5, 1);
+        }
+        if (squall && h % 4 === 0) {
+          const k = (t * 2 + (h % 10) / 10) % 1;
+          g.fillStyle = `rgba(240,248,255,${0.5 * (1 - k)})`;
+          g.fillRect(X + (h % 10) + k * 4, Y + ((h >> 3) % 14), 4, 1.2);
+        }
+        // fish rising on a rich ground
+        const fish = world.fish?.[i] ?? 0;
+        if (fish > 70 && h % 6 === 0) {
+          const k = (t * 0.6 + (h % 13) / 13) % 1;
+          g.strokeStyle = `rgba(200,235,255,${0.45 * (1 - k)})`;
+          g.lineWidth = 0.6;
+          g.beginPath();
+          g.ellipse(X + 8, Y + 8, 1 + k * 5, 0.6 + k * 2.4, 0, 0, Math.PI * 2);
+          g.stroke();
+        }
+      }
+    }
+  }
+
+  drawBoat(g, x, y, dir, name = null, rowing = false) {
+    const t = this.time;
+    const bob = Math.sin(t * 2.2 + x * 0.1) * 0.6;
+    g.fillStyle = 'rgba(0,0,0,0.25)';
+    g.beginPath();
+    g.ellipse(x, y + 5 + bob, 8, 2.2, 0, 0, Math.PI * 2);
+    g.fill();
+    // hull
+    g.fillStyle = '#6a4424';
+    g.beginPath();
+    g.moveTo(x - 8 * dir, y + 1 + bob);
+    g.lineTo(x + 8 * dir, y + 1 + bob);
+    g.lineTo(x + 5 * dir, y + 5 + bob);
+    g.lineTo(x - 6 * dir, y + 5 + bob);
+    g.closePath();
+    g.fill();
+    g.fillStyle = '#8a5e34';
+    g.fillRect(x - 7, y + 1 + bob, 14, 1);
+    // mast and sail
+    g.fillStyle = '#4a3420';
+    g.fillRect(x - 0.5, y - 9 + bob, 1, 10);
+    g.fillStyle = '#e8dcc0';
+    g.beginPath();
+    g.moveTo(x + 0.5 * dir, y - 8 + bob);
+    g.lineTo(x + 6 * dir, y - 0.5 + bob);
+    g.lineTo(x + 0.5 * dir, y - 0.5 + bob);
+    g.closePath();
+    g.fill();
+    if (rowing) {
+      g.strokeStyle = 'rgba(230,240,250,0.5)';
+      g.lineWidth = 0.7;
+      g.beginPath();
+      g.moveTo(x - 8 * dir, y + 4 + bob);
+      g.lineTo(x - 13 * dir, y + 4 + bob + Math.sin(t * 6) * 0.5);
+      g.stroke();
+    }
+    if (name && this.cam.zoom >= 2.2) {
+      g.font = '4px sans-serif';
+      g.textAlign = 'center';
+      g.fillStyle = 'rgba(240,235,220,0.8)';
+      g.fillText(name, x, y + 11);
+    }
+  }
+
+  /** Boats at the dock ride at their berth. */
+  drawMooredBoats(g) {
+    const { sim } = this;
+    const boats = sim.seas?.boats ?? [];
+    if (!boats.length) return;
+    const { world } = sim;
+    const byDock = new Map();
+    for (const b of boats) if (b.state === 'docked') byDock.set(b.dock, [...(byDock.get(b.dock) ?? []), b]);
+    for (const [id, list] of byDock) {
+      const dock = world.buildings.get(id);
+      if (!dock) continue;
+      const berth = berthOf(world, dock);
+      if (berth < 0) continue;
+      const bx = world.tx(berth) * TILE + TILE / 2, by = world.ty(berth) * TILE + TILE / 2;
+      list.forEach((b, k) => this.drawBoat(g, bx + (k % 2) * 16 - (list.length > 1 ? 8 : 0), by + Math.floor(k / 2) * 11, 1, b.name));
     }
   }
 
@@ -754,6 +857,79 @@ export class Renderer {
           for (let k = 0; k < Math.min(6, b.eggs ?? 0); k++) g.fillRect(X + Wd - 6 - (k % 3) * 2.5, Y + 4 + Math.floor(k / 3) * 2.5, 1.6, 2);
           break;
         }
+        case 'dock': {
+          // planks on piles, and a short pier out to the berth
+          const berth = berthOf(world, b);
+          g.fillStyle = 'rgba(0,0,0,0.28)';
+          g.fillRect(X + 2, Y + 3, Wd, Ht);
+          if (berth >= 0) {
+            const bx = world.tx(berth) * TILE, by = world.ty(berth) * TILE;
+            const px = Math.min(X + Wd / 2 - 3, bx + TILE / 2 - 3), py = Math.min(Y + Ht / 2 - 3, by + TILE / 2 - 3);
+            const pw = Math.abs(bx + TILE / 2 - (X + Wd / 2)) + 6, ph = Math.abs(by + TILE / 2 - (Y + Ht / 2)) + 6;
+            g.fillStyle = '#5a3e22';
+            g.fillRect(px, py, pw, ph);
+          }
+          g.fillStyle = d.color;
+          g.fillRect(X, Y, Wd, Ht);
+          g.fillStyle = 'rgba(40,25,10,0.45)';
+          for (let k = 3; k < Ht; k += 3) g.fillRect(X, Y + k, Wd, 0.6);
+          g.fillStyle = '#3a2816';
+          for (const [cx, cy] of [[X + 1, Y + 1], [X + Wd - 3, Y + 1], [X + 1, Y + Ht - 3], [X + Wd - 3, Y + Ht - 3]]) g.fillRect(cx, cy, 2, 2);
+          // a coil of rope and a crate of fish
+          g.strokeStyle = '#c8b080';
+          g.lineWidth = 0.7;
+          g.beginPath();
+          g.arc(X + 6, Y + Ht - 7, 2, 0, Math.PI * 2);
+          g.stroke();
+          g.fillStyle = '#8a6a42';
+          g.fillRect(X + Wd - 10, Y + 5, 6, 4);
+          g.fillStyle = '#90b8c8';
+          g.fillRect(X + Wd - 9, Y + 5, 4, 1.5);
+          break;
+        }
+        case 'lighthouse': {
+          const cx = X + Wd / 2;
+          g.fillStyle = 'rgba(0,0,0,0.3)';
+          g.beginPath();
+          g.ellipse(cx + 3, Y + Ht - 2, Wd / 2, 4, 0, 0, Math.PI * 2);
+          g.fill();
+          // a tapering white tower with red bands
+          g.fillStyle = d.color;
+          g.beginPath();
+          g.moveTo(cx - 8, Y + Ht - 1);
+          g.lineTo(cx + 8, Y + Ht - 1);
+          g.lineTo(cx + 5, Y - 10);
+          g.lineTo(cx - 5, Y - 10);
+          g.closePath();
+          g.fill();
+          g.fillStyle = d.roof;
+          g.fillRect(cx - 7, Y + Ht - 10, 14, 3);
+          g.fillRect(cx - 6, Y + 6, 12, 3);
+          g.fillStyle = '#3a3a40';
+          g.fillRect(cx - 6, Y - 13, 12, 4);
+          // the lamp
+          const night = this.darkness() > 0.2 || !!this.sim.seas?.squall;
+          g.fillStyle = night ? `rgba(255,230,140,${0.75 + Math.sin(t * 4) * 0.25})` : '#c8c0a0';
+          g.fillRect(cx - 3, Y - 12, 6, 3);
+          g.fillStyle = d.roof;
+          g.beginPath();
+          g.moveTo(cx - 6, Y - 13);
+          g.lineTo(cx, Y - 18);
+          g.lineTo(cx + 6, Y - 13);
+          g.closePath();
+          g.fill();
+          if (night) {
+            // a sweeping beam
+            const a = t * 0.9;
+            g.fillStyle = 'rgba(255,240,170,0.13)';
+            g.beginPath();
+            g.moveTo(cx, Y - 11);
+            g.arc(cx, Y - 11, 70, a - 0.12, a + 0.12);
+            g.closePath();
+            g.fill();
+          }
+          break;
+        }
         case 'market': {
           // striped awnings over trestle stalls
           g.fillStyle = 'rgba(0,0,0,0.3)';
@@ -892,7 +1068,13 @@ export class Renderer {
         g.stroke();
       }
       if (p.kind === 'animal') this.drawAnimal(g, p, x, y);
-      else this.drawHuman(g, p, x, y);
+      else if (p.boat != null) {
+        const boat = this.sim.seas?.boats.find((b) => b.id === p.boat);
+        const dir = p.x - p.px >= 0 ? 1 : -1;
+        this.drawBoat(g, x, y + 2, dir, null, p.moveT < 1);
+        this.drawHuman(g, p, x - 3 * dir, y - 3);
+        void boat;
+      } else this.drawHuman(g, p, x, y);
       // health bar
       if (p.hp < p.maxHp * 0.98 && !p.dead) {
         g.fillStyle = '#300';
@@ -1031,6 +1213,38 @@ export class Renderer {
       g.moveTo(x - 3 * dir, y + 3);
       g.quadraticCurveTo(x - 6 * dir, y + 1, x - 7 * dir, y + 4);
       g.stroke();
+      return;
+    }
+    if (p.species === 'leviathan') {
+      // only its back breaks the water: grey humps, a fin and a wake
+      const t = this.time;
+      g.save();
+      g.translate(x, y);
+      g.scale(1.8, 1.8);
+      g.translate(-x, -y);
+      g.strokeStyle = 'rgba(220,240,250,0.45)';
+      g.lineWidth = 0.8;
+      g.beginPath();
+      g.moveTo(x - 16 * dir, y + 3);
+      g.quadraticCurveTo(x - 6 * dir, y + 6, x + 6 * dir, y + 3);
+      g.stroke();
+      for (let k = 0; k < 4; k++) {
+        const hx = x - dir * k * 5, hy = y + 1 + Math.sin(t * 3 + k * 1.3) * 1.2;
+        g.fillStyle = k === 0 ? '#3a5a6a' : shade(col, k * 6);
+        g.beginPath();
+        g.ellipse(hx, hy, 4.2 - k * 0.5, 2.6 - k * 0.3, 0, Math.PI, 0);
+        g.fill();
+      }
+      g.fillStyle = '#1a3040';
+      g.beginPath();
+      g.moveTo(x - 6 * dir, y - 1);
+      g.lineTo(x - 8 * dir, y - 6);
+      g.lineTo(x - 10 * dir, y - 1);
+      g.closePath();
+      g.fill();
+      g.fillStyle = p.manhunter ? '#ff7050' : '#e0f0a0';
+      g.fillRect(x + 2.5 * dir, y - 0.5, 1.2, 1.2);
+      g.restore();
       return;
     }
     if (p.species === 'wyrm') {

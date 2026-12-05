@@ -6,6 +6,7 @@ import { cheb } from './jobs.js';
 import { bedsFor } from './pawn.js';
 import { an } from './text.js';
 import { husbandryNeeds, wantPen } from './husbandry.js';
+import { wantBoat, findDockSite, hasCoast } from './seas.js';
 
 export function updateColonyNeeds(sim) {
   const { world } = sim;
@@ -77,7 +78,10 @@ export function updateColonyNeeds(sim) {
   // economy and knowledge
   c.hearthLit = knows(sim, 'hearth') && world.inventory.wood > 0;
   c.wantBread = world.buildingsOf('bakery').some((b) => b.built) && world.inventory.grain >= 3 && (world.inventory.bread ?? 0) < c.pop * 4;
-  c.wantFish = knows(sim, 'fishing') && (c.foodDays ?? 0) < 12 && !full;
+  // boats make fishing worth more of the colony's time
+  const boatFree = sim.seas.boats.some((b) => b.state === 'docked');
+  c.wantFish = knows(sim, 'fishing') && (c.foodDays ?? 0) < (boatFree ? 18 : 12) && !full;
+  c.wantBoat = !!wantBoat(sim);
   c.research = world.buildingsOf('bench').some((b) => b.built) && !!ensureProject(sim);
   // curious settlers poke around the old ruins once the colony is settled and safe
   c.exploreRuins = world.ruins.some((r) => !r.explored && (r.blockedUntil ?? 0) <= sim.tick) && sim.day >= 3 && c.pop >= 3 && (c.foodDays ?? 0) > 2.5 &&
@@ -139,6 +143,9 @@ export function planProjects(sim) {
   if (wantPen(sim)) return place(sim, 'pen', 6);
   if (knows(sim, 'weaving') && !has('loom') && c.pop >= 4) return place(sim, 'loom', 6);
   if (knows(sim, 'trade') && !has('market') && c.pop >= 4) return place(sim, 'market', 6);
+  // the harbour: a dock for the boats, a second once the colony is large, and a lighthouse
+  if (knows(sim, 'boats') && hasCoast(sim) && has('dock') < (c.pop >= 14 ? 2 : 1) && world.inventory.wood >= 30 && placeOnShore(sim, 'dock', 5)) return;
+  if (knows(sim, 'navigation') && has('dock') && !has('lighthouse') && world.inventory.stone >= 30 && placeOnShore(sim, 'lighthouse', 6)) return;
   // defences, once the colony has learned that raiders come
   if ((sim.stats.raids ?? 0) > 0 && c.pop >= 4) {
     if (!has('watchtower') && world.inventory.wood >= 25) return placeTower(sim);
@@ -146,6 +153,16 @@ export function planProjects(sim) {
   }
   // a spare hut lets the colony grow
   if (beds < c.pop + 2 && c.pop >= 4 && world.inventory.wood > 60) return place(sim, 'hut', 7);
+}
+
+/** Docks and lighthouses stand on the shore of open water. */
+function placeOnShore(sim, type, priority) {
+  const spot = findDockSite(sim, type);
+  if (!spot) return null;
+  const b = sim.world.placeBuilding(type, spot.x, spot.y, false);
+  b.priority = priority;
+  sim.log(`The settlers have begun ${an(BUILDINGS[type].name.toLowerCase())} on the shore.`, 'info');
+  return b;
 }
 
 /** A watchtower on the side raiders last came from. */

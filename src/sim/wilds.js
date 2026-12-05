@@ -171,7 +171,7 @@ function tickBeasts(sim) {
       a.leaving = true;
       a.manhunter = false;
       if (a.job) sim.endJob(a, 'leave');
-      if (sp.mythic) sim.log(`The ${sp.name} has wandered back into the wilds.`, 'info');
+      if (sp.mythic) sim.log(sp.swims ? `The ${sp.name} sinks back into the deep.` : `The ${sp.name} has wandered back into the wilds.`, 'info');
     }
     // the wyrm scorches the ground it crawls over
     if (sp.burns && sim.tick % 30 === 0 && rng.chance(0.12)) {

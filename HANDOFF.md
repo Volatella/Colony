@@ -36,6 +36,7 @@ This file is the single source of truth for continuing development across sessio
 | `src/sim/husbandry.js` | Livestock and guard dogs (`tame`, `addLivestock`, `LIVESTOCK`, pens), jobs `jobTame`/`jobProduce`/`jobWeave`/`jobIrrigate`, tame-animal AI (`tameAnimalJob`), `dailyHusbandry` (milk, eggs, breeding, fodder, famine slaughter), `husbandryNeeds` colony flags. |
 | `src/sim/market.js` | Prices (`VALUE`, `ANIMAL_PRICE`), what the colony keeps and wants (`reserveOf`, `wishesOf`), `sellSurplus`, `marketDay` every 4 days at a Market Stall. `Simulation.trade` (caravans) uses the same tables. |
 | `src/sim/legacy.js` | Everyone who ever lived (`sim.legacy.people`, `register`, `personOf`, `childrenOf`), deeds and renown (`addDeed`, chronicle matching in `onChronicle`), houses (`houses`, `greatHouse`, `inheritName`, `generations`), heirlooms (`onDeath`, `heirloomBonus`), the yearly history book (`summarizeYear`, `historyText`), the exodus to a daughter village (`startExodus`, `maybeExodus`), `dailyLegacy`. |
+| `src/sim/seas.js` | Docks and boats (`sim.seas.boats`, `jobBuildBoat`, `jobSeaFish`, `jobRowHome`, `berthOf`, `quayOf`, `findDockSite`, `hasCoast`), fish stocks (`world.fish`, `initFish`, daily regrowth), squalls (`startSquall`, `capsize`), voyages (`voyageBoat`, `sendVoyage`), barges (`bargeLanding`), beach landings (`findBeach`), the Leviathan (`spawnLeviathan`, `seaBeastJob`), `tickSeas`/`dailySeas`. |
 | `src/sim/director.js` | Director progression: domain XP and power tiers (`POWER_TIER`, `lockReason`), faith milestones, temples (`bestTemple`, `favorCap`), scenarios and goals (`SCENARIOS`, `checkGoal`, `goalProgress`), achievements (`ACHIEVEMENTS`). |
 | `src/sim/combat.js` | Melee and ranged attacks (bows, thrown spears), barricade cover, watchtower volleys. |
 | `src/sim/save.js` | JSON save/load (typed arrays as base64; jobs are dropped and re-chosen). |
@@ -71,7 +72,8 @@ Visual-only events go in `sim.effects`; narrative goes through `sim.log(text, ki
 | 8 | Sound, art & onboarding: procedural audio, seasonal trees, construction stages, smoke, foam, tutorial, help, shortcuts | ✅ Done |
 | 9 | Husbandry, cloth & trade: taming, pens, milk and eggs, guard dogs, flax, loom, fine clothes, market and silver, irrigation, millet | ✅ Done |
 | 10 | Legacy: dynasties, heirlooms, a history book, a second settlement | ✅ Done |
-| 11 | Seas & rivers: boats, fishing grounds, river trade, a coastal biome, storms at sea | ⏳ Next |
+| 11 | Seas & rivers: boats, fishing grounds, river trade, a coastal biome, storms at sea | ✅ Done |
+| 12 | Modding & sharing: data-driven definitions, a scenario editor, seed and world sharing | ⏳ Next |
 
 ### Phase 3 summary (`src/sim/society.js`)
 
@@ -419,6 +421,103 @@ Visual-only events go in `sim.effects`; narrative goes through `sim.log(text, ki
   Legacy barely touches survival before day 40. The differences come from changed RNG
   streams and sit within the noise band.
 
+### Phase 11 summary (`src/sim/seas.js`)
+
+- **Water travel**:
+  - `findPath(..., { water: true })` walks only on water tiles (deep and shallow) at cost 1.
+  - `afloat(p)` in `path.js` is true for a settler aboard a boat (`p.boat`) and for species
+    with `swims`. The `goto`, `gotoPawn` and `attack` toils pass it on, and
+    `Simulation.beginStep` lets afloat creatures step onto water.
+  - Walkers still cannot enter deep water.
+- **Coast biome** (`BIOMES.coast`, `sea: true`):
+  - `generateWorld` lowers the land along one edge (`seaSide`, across the river's course, so
+    the river runs into it) into deep water, and lays a sand beach above it.
+  - The landing site is scored to sit about a third of the map from the sea and not too far
+    from the hills, so stone can be reached.
+  - Mild climate, fish ×1.5, starts knowing Fishing, plus 15 fish. Squalls ×1.2. Half of all
+    raids land on a beach (`findBeach`) instead of walking in from the edge.
+- **Fishing grounds**: `world.fish` (Uint8Array, saved) holds 20–90 on every deep tile,
+  patterned by noise from its own RNG stream. It regrows +3 a day (+1 in winter) up to
+  `MAX_FISH` 90.
+- **Boats**:
+  - New tech **Boatbuilding** (bronze, `req: 'fishing'`; `available()` now honours `req`)
+    unlocks the **Dock**. The planner places it on the shore with `findDockSite`: land
+    touching water, with 40+ deep tiles reachable, and walkable from the colony.
+  - A colony builds one dock, and a second at 14+ settlers.
+  - Boats are built at the dock (30 wood, `jobBuildBoat`; up to 2 per dock, about one per 5
+    settlers, at most 4). Boat-building shares the `fish` work entry with fishing: see the RNG
+    note below.
+  - `jobFish` tries `jobSeaFish` first. The settler walks to the quay, boards (`p.boat`), and
+    sails to a deep tile with fish ≥ 30. They fish for 260 ticks, landing (3–6 + skill × 0.2)
+    × biome fish × stock/55, about 3× the shore. That ground thins by 12, its neighbours by 4.
+    They sail back and step ashore, then deliver.
+  - A settler whose job is cut short while afloat gets `jobRowHome`. One who is downed is
+    carried ashore. An empty boat drifts back to the dock (`tendBoats`).
+- **Squalls** (`startSquall`; a storyteller incident only on the coast or where there are
+  boats; also the Nature II power **Squall**):
+  - They last 8–14 h and bring a storm, or snow in the cold.
+  - Docks take 4–14 damage. 30% of grounds lose half their fish.
+  - Boats at sea turn for home, but each half hour risk capsizing: 5% on deep water, 2% in
+    the shallows, ×0.25 with a lighthouse.
+  - `capsize` loses the boat. The crew swims to the nearest land from which the colony can be
+    reached. Survival is 0.92 − 0.035 × distance, worse in the cold and when hurt. Survivors
+    take damage and the "shipwrecked" memory; the rest drown.
+- **Navigation** (iron, `req: 'boats'`):
+  - Brings the **Lighthouse** (stone 50, wood 15, light 9), which cuts squall and voyage
+    losses.
+  - Brings sea **voyages**: on market day a docked boat sails to the trade partner, selling up
+    to 240 value at ×1.15. The boat is away 1–2 days and lost 7% of the time (3% with a
+    lighthouse).
+- **Barges**: with a dock, 65% of caravans arrive as a trade barge at the quay. They carry 1.5×
+  the goods, stay 20 h and trade at ×1.08.
+- **Leviathan**:
+  - A mythic species with `swims`. It arrives through the Wrath III power **Leviathan**, or a
+    rare storyteller incident on the coast once there are boats.
+  - `seaBeastJob` hunts boat crews and settlers standing at the deep water's edge, otherwise
+    it circles. It capsizes boats it reaches (8% per 10 ticks), and leaves after 3–5 days
+    ("sinks back into the deep").
+  - Archers on the shore can kill it, which counts as a legend slain and a deed, gives
+    `stats.leviathans` and a mood memory.
+- **Director**:
+  - **Calm the Waters** (Nature I) ends a squall and adds 30 fish to every ground.
+  - Three achievements: Harbour Town (3 boats), Fishers of the Deep (400 fish from the boats)
+    and Slayer of the Deep (kill the Leviathan).
+  - Two tutorial cards: the first boat and the first squall.
+- **History**: boats built, fish caught and boats lost go into the year summary. Sea events are
+  notable, and building a boat or surviving a shipwreck is a deed.
+- **UI**:
+  - Deep water has rolling glints, fish rings on rich grounds and whitecaps in a squall.
+  - There are drawings for the dock (planked pier to the berth), the lighthouse (with a
+    sweeping beam at night or in a squall), moored and crewed boats (hull, sail, oar wake) and
+    the Leviathan (humps, fin and wake). The coast has its own terrain tint.
+  - The Colony tab has a **Fleet** section: boats, where they are, catch and losses.
+  - Sound: surf on the coast (heavier in a squall) and gulls. Squalls, capsizes and the
+    Leviathan play the catastrophe stinger.
+- **Performance**: `jobMine` remembers a failed stone or iron search for an hour
+  (`colony.stoneMiss` / `ironMiss`). Coastal maps can sit far from rock, and every failed
+  search costs 9000 nodes.
+- **RNG discipline** (important for balance comparisons):
+  - `workOrder` in `ai.js` draws one random number per `WORK` entry. Adding an entry reshuffles
+    every game in every biome. That is why boat-building is folded into the `fish` entry.
+  - Likewise, sea code must not draw from `sim.rng` unless sea features are actually in play
+    (`initFish` uses its own stream, the barge roll only happens with a dock, and
+    `findDockSite` picks the nearest site without dice).
+  - With this discipline, inland games match main seed for seed until boats appear.
+- **Balance** (40 seeds, day 40, main → Phase 11):
+  - temperate 8.63 → 8.63
+  - tundra 8.47 → 8.47
+  - arid 7.40 → 7.40
+  - marsh 8.95 → 8.95
+
+  These are identical because inland games diverge from main only once boats appear, which
+  is rare before day 40. The new coast averages **9.13**.
+
+  Before the RNG fix, the reshuffled streams made inland biomes look 0.5–1.9 lower over seeds
+  11–50, but higher on seeds 51–90. That is a reminder of how large the noise is.
+- **Not done** (from the plan): sea raiders landing *by boat entity* (they simply appear on the
+  beach); the Leviathan as a deed target for melee (only archers or adjacent defenders reach
+  it); a coastal scenario.
+
 ### Known issues / balance notes
 
 - Cold snaps are mostly solved by hearths and parkas. A colony that loses its hunters before
@@ -435,63 +534,55 @@ Visual-only events go in `sim.effects`; narrative goes through `sim.log(text, ki
 - Results swing a lot from seed to seed: a single raid can decide a colony. Compare balance
   changes with 40 seeds (11–50) and treat differences under 1.0 as noise.
 - A wolf pack in the first ten days can still wipe out a young colony (seed 10).
+- Wolves cannot reach prey across a river, and their failed `graze`/`hunt` paths are the biggest
+  pathfinding cost in long games. A per-wolf memory of unreachable targets would help.
+- Squalls are frequent on the coast (about 2 in 40 days). Watch that boat losses stay rare
+  (none in 20 seeds × 40 days so far).
 - Early famine in some seeds (seed 2), before the first harvest.
 
-## Next phase: 11 — Seas & rivers
+## Next phase: 12 — Modding & sharing
 
-Water is scenery so far: settlers fish from the shore and floods spill over the banks. Phase 11
-puts the colony on the water.
+Providence now has many systems, all hard-coded in `defs.js`, `tech.js`, `powers.js` and
+`director.js`. Phase 12 opens them to players: worlds and rules that can be shared.
 
-- **Coastal biome** (`BIOMES.coast`):
-  - The map generator makes one edge open sea (deep water, a beach band, sea cliffs) with a
-    river that reaches it.
-  - It has rich fish, fewer trees, mild winters and frequent storms.
-  - It is selectable in the new-game menu. A scenario could follow, e.g. "The Harbour"
-    (three boats and a lighthouse).
-- **Deep water and boats**:
-  - Separate shallow water (wadeable, slow) from deep water (impassable on foot). Pathing
-    needs a boat flag. Keep the A* cost tables in `world.js` cheap.
-  - New tech **Boatbuilding** (bronze age; requires fishing): a **Dock** built on shore and
-    shallow tiles, and a **boat** (wood 30, crafted at the dock). A boat is an entity with
-    `x, y, crew, cargo`.
-  - Settlers with a fishing job can take a boat out to **fishing grounds**: deep tiles with a
-    `world.fish` density that depletes and regrows, shown as ripples. Boat fishing yields
-    about 3× shore fishing.
-- **River trade**:
-  - With a dock and a river or sea edge, trade barges arrive (a waterborne caravan) and stay
-    longer.
-  - The market can send a boat to a friendly settlement for better prices (an off-map trip
-    of 1–2 days with a risk of loss).
-  - Daughter villages from Phase 10 are the natural first partners.
-- **Storms at sea**:
-  - A new catastrophe, **Squall**, applies to the coast and large lakes: high wind, boats at
-    sea may capsize (crew must swim; drowning risk by skill and health), docks take damage,
-    and fishing grounds scatter.
-  - **Lighthouse** building (iron age): boats at sea get warning and return. Its light shows
-    in the night render.
-- **Raiders by sea**: on the coast, some raids land by boat on the beach rather than walking
-  from the map edge.
-- **Director**:
-  - *Calm the Waters* (Nature II) ends a squall and fills fishing grounds.
-  - *Leviathan* (Wrath III) summons a sea beast that hunts boats. It is a legendary beast
-    and can be slain for a deed (feeds Phase 10 renown).
-  - Achievements: "Harbour Town" (3 boats) and "Lost at Sea".
-- **UI**:
-  - Draw boats (hull, sail, crew dots), the dock and the lighthouse, and add wave animation
-    on deep water.
-  - The inspector shows boat crew and cargo. The Colony tab gets a fleet section.
-  - Add tutorial cards for the first boat and the first squall. Add sea ambience (gulls,
-    surf) in `audio.js`.
+- **Data-driven definitions** (new `src/sim/mods.js`):
+  - Read additions and overrides for `ITEMS`, `CROPS`, `BUILDINGS`, `SPECIES`, `BIOMES`,
+    `TRAITS`, `TECHS` and `SCENARIOS` from a JSON mod object. Validate it with a small schema
+    checker that rejects unknown keys and bad types, with readable errors.
+  - Mods are applied before `new Simulation`.
+  - Code-only behaviour stays in code. Mods may tune numbers and add things built from
+    existing flags (`beds`, `storage`, `light`, `warmth`, `worship`, `dock`, `swims`, …).
+  - Keep `CROP_IDS` stable: append-only. A mod's crops are appended after the built-ins.
+  - The save records which mods were active (`options.mods`: id and version). Loading with
+    different mods warns.
+- **Scenario editor** (UI):
+  - A menu page to build a scenario: name, biome, starting settlers (count, skills,
+    traits), starting goods and techs, storyteller, banned powers, and a goal from the
+    existing goal kinds (population, era, faith, years survived, buildings).
+  - Saved to localStorage, exported and imported as JSON.
+  - `SCENARIOS` gains a custom entry type; `checkGoal` handles the generic goal kinds.
+- **Seed and world sharing**:
+  - A share code (short base64 of `{seed, biome, scenario, mods hash, options}`), with "Copy
+    world code" and "Start from code" in the menu.
+  - The URL hash (`#w=...`) opens the new-game dialog pre-filled.
+  - Export and import full save files (`.providence.json`) from the menu, alongside the
+    localStorage slots.
+- **Mod loading in the browser**: a "Mods" panel to paste or upload JSON, list the active
+  mods, and enable or disable them for the next game. Ship two small example mods in `mods/`:
+  "Hard winters" (colder seasons, more wolves) and "Orchards" (a fruit tree crop and a cider
+  building that reuses the `joy` flag).
+- **Determinism check**: a test that the same seed, biome, scenario and mods give the same
+  colony after 5 days, and that a share code round-trips. Mind the RNG notes in the Phase 11
+  summary: mods that add `WORK` entries or random draws will change streams.
 - **Tests**:
-  - Deep water blocks walkers but not boats.
-  - A dock and a boat can be built after the tech.
-  - Boat fishing yields more and depletes the grounds.
-  - A squall can capsize a boat, and the crew survives or drowns.
-  - Barges trade.
-  - Save and load keep boats and fish density.
-  - The coastal map generates a sea edge.
-- **Check**: balance must not drop in the existing biomes (40 seeds each). Report the coastal
-  average too. Run `npm run smoke` after the UI changes.
+  - The schema rejects bad mods.
+  - A mod adds a building that the planner can place (via an existing flag).
+  - A mod-tuned biome changes world generation.
+  - A custom scenario goal completes.
+  - A save remembers its mods.
+  - A share code round-trips.
+- **Check**: with no mods, balance must be identical to main (40 seeds per biome). Run
+  `npm run smoke` after the UI changes.
 
 ## Later phases (outline)
 
@@ -501,5 +592,6 @@ puts the colony on the water.
 8. **Sound, art & onboarding** — done.
 9. **Husbandry, cloth & trade** — done.
 10. **Legacy** — done.
-11. **Seas & rivers** — see above.
-12. **Modding & sharing** — data-driven defs loaded from JSON, scenario editor, seed sharing.
+11. **Seas & rivers** — done.
+12. **Modding & sharing** — see above.
+13. **Late game** (idea) — wonders, a council of houses, festivals and a calendar of holy days, and the colony's own myths about the Director.

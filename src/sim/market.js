@@ -1,5 +1,6 @@
 // Trade: what goods are worth, caravans bartering at the colony, and market days at the stall
 // where surplus is sold to the neighbours for silver and silver buys what the colony lacks.
+import { voyageBoat, sendVoyage } from './seas.js';
 import { TICKS_PER_DAY } from './defs.js';
 import { statusOf, changeAttitude } from './factions.js';
 import { addLivestock, livestock, penCapacity } from './husbandry.js';
@@ -78,11 +79,19 @@ export function marketDay(sim) {
   if (!hasMarket(sim)) return null;
   const partner = tradePartner(sim);
   if (!partner) return null;
-  const { f, rate } = partner;
+  const { f } = partner;
+  let { rate } = partner;
   const { world } = sim;
   const inv = world.inventory;
+  // with Navigation, a boat carries a hold of goods to the neighbour: more, at a better price
+  const boat = voyageBoat(sim);
+  if (boat) rate *= 1.15;
   // a stall can only move so much in a day
-  const { silver: earned } = sellSurplus(sim, rate, 150);
+  const { silver: earned } = sellSurplus(sim, rate, boat ? 240 : 150);
+  if (boat && earned > 20) {
+    sendVoyage(sim, boat, f.name);
+    sim.log(`The ${boat.name} sets sail for ${f.name} with the market goods.`, 'info');
+  }
   const bought = {};
   const price = (k) => Math.max(1, Math.round((VALUE[k] * 1.15) / rate));
   const spend = (k, n) => {

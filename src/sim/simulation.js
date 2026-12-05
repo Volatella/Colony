@@ -4,7 +4,7 @@ import {
 } from './defs.js';
 import { RNG } from './rng.js';
 import { World, generateWorld, CROP_IDS } from './world.js';
-import { findPath } from './path.js';
+import { findPath, afloat } from './path.js';
 import {
   makeHuman, makeRaider, makeAnimal, addThought, traitVal, hasTrait, damage, kill, changeOpinion,
 } from './pawn.js';
@@ -29,6 +29,7 @@ import { placeRuins, tickWilds, dailyWilds, beastSlain } from './wilds.js';
 import { makeLegacy, register, addDeed, onChronicle, onDeath, dailyLegacy, heirloomBonus } from './legacy.js';
 import { dailyHusbandry, addLivestock, penCapacity, livestock } from './husbandry.js';
 import { dailyMarket, VALUE, reserveOf, wishesOf, hasMarket, ANIMAL_PRICE } from './market.js';
+import { makeSeas, initFish, tickSeas, dailySeas, seaBeastJob, jobRowHome, findBeach, bargeLanding } from './seas.js';
 import { makeDomains, makeGoal, SCENARIOS, favorCap, hourlyDirector } from './director.js';
 
 const DISEASES = {
@@ -64,8 +65,13 @@ export class Simulation {
     this.disasters = makeDisasters();
     this.artifacts = [];
     this.legacy = makeLegacy();
+    this.seas = makeSeas();
     this.onBeastSlain = (a) => {
       beastSlain(this, a);
+      if (a.species === 'leviathan') {
+        this.stats.leviathans = (this.stats.leviathans ?? 0) + 1;
+        for (const p of this.world.colonists()) addThought(this, p, 'leviathanSlain');
+      }
       const hero = this.world.getPawn(a.lastHitBy);
       addDeed(this, hero, `Slew the ${SPECIES[a.species].name}`, 20);
     };
@@ -123,6 +129,7 @@ export class Simulation {
     const biome = BIOMES[this.options.biome];
     generateWorld(world, rng, biome);
     placeRuins(this);
+    initFish(this);
     const c = world.center;
     for (let k = 0; k < this.options.colonists; k++) {
       const tile = this.findNear(c.x, c.y, 3);
@@ -148,7 +155,7 @@ export class Simulation {
     for (const t of biome.startTech ?? []) if (!this.tech.known.includes(t)) this.tech.known.push(t);
     for (const p of cols) register(this, p);
     electLeader(this);
-    const land = { temperate: 'a land of deep forests', tundra: 'a cold, wind-scoured tundra', arid: 'a sun-baked steppe', marsh: 'a wet and misty fenland' }[this.options.biome];
+    const land = { temperate: 'a land of deep forests', tundra: 'a cold, wind-scoured tundra', arid: 'a sun-baked steppe', marsh: 'a wet and misty fenland', coast: 'a windswept sea coast' }[this.options.biome];
     this.log(`${cols.length} settlers arrive in ${land} and name their camp ${this.colonyName}.`, 'info');
     this.log('You are the Director. They cannot see you — but they will feel you.', 'divine');
     this.recordStats();
@@ -191,6 +198,7 @@ export class Simulation {
     tickStoryteller(this);
     tickDisasters(this);
     tickWilds(this);
+    tickSeas(this);
     if (this.tick % 60 === 30) towerVolley(this);
     for (const e of this.effects) e.t++;
     if (this.tick % 10 === 0) this.effects = this.effects.filter((e) => e.t < e.life);
@@ -219,7 +227,7 @@ export class Simulation {
     }
     if (p.downed || p.dead) return;
     // interrupt ordinary work when danger is close
-    if (this.tick % 20 === p.id % 20 && p.kind === 'human' && p.faction === 'colony' && !p.mental && (!p.job || !p.job.combat)) {
+    if (this.tick % 20 === p.id % 20 && p.kind === 'human' && p.faction === 'colony' && !p.mental && p.boat == null && (!p.job || !p.job.combat)) {
       const threat = nearestThreat(this, p, 7);
       const exhausted = p.needs.rest < 0.06 && p.job && p.job.type !== 'sleep' && p.job.type !== 'eat' && !p.job.combat;
       if (threat || exhausted || (p.needs.food < 0.08 && p.job?.type !== 'eat')) {
@@ -241,7 +249,8 @@ export class Simulation {
   }
 
   chooseJob(p) {
-    if (p.kind === 'animal') return chooseAnimalJob(this, p);
+    if (p.kind === 'animal') return SPECIES[p.species].swims ? seaBeastJob(this, p) : chooseAnimalJob(this, p);
+    if (p.boat != null) return jobRowHome(this, p);
     if (p.faction === 'raiders') return chooseRaiderJob(this, p);
     if (p.faction === 'traders') return chooseVisitorJob(this, p);
     if (p.faction === 'allies') return chooseAllyJob(this, p);
@@ -255,7 +264,8 @@ export class Simulation {
   beginStep(p) {
     const { world } = this;
     const next = p.path[0];
-    if (!world.passable(next) || (world.fire[next] > 0.4 && !p.job?.combat && p.job?.type !== 'firefight')) {
+    const sailing = afloat(p);
+    if (!(sailing ? world.terrain[next] <= T.WATER : world.passable(next)) || (world.fire[next] > 0.4 && !p.job?.combat && p.job?.type !== 'firefight')) {
       p.path = null;
       return;
     }
@@ -274,7 +284,8 @@ export class Simulation {
     p.px = p.x; p.py = p.y;
     p.x = nx; p.y = ny;
     p.moveT = 0;
-    p.moveDur = Math.max(1, Math.round((3 * world.moveCost(next) * diag) / speed));
+    // a boat under oar is about as quick as walking on open ground
+    p.moveDur = Math.max(1, Math.round((3 * (sailing ? 1.1 : world.moveCost(next)) * diag) / speed));
   }
 
   endJob(p, reason) {
@@ -543,6 +554,7 @@ export class Simulation {
     dailyMarket(this);
     // the families, their deeds and heirlooms, the history book and those who leave
     dailyLegacy(this);
+    dailySeas(this);
     // manhunting rages burn out
     for (const a of world.pawns) {
       if (a.manhunter && a.manhunterUntil && a.manhunterUntil < this.tick) a.manhunter = false;
@@ -671,7 +683,9 @@ export class Simulation {
 
   spawnRaid(scale = 1, factionId = null) {
     const { world, rng } = this;
-    const edge = this.findEdgeTile();
+    // on the coast, some warbands come by boat and land on the beach
+    const beach = BIOMES[this.options.biome]?.sea && rng.chance(0.5) ? findBeach(this) : null;
+    const edge = beach ?? this.findEdgeTile();
     if (edge == null) return false;
     const faction = factionId ? factionById(this, factionId) : pickRaider(this);
     const gang = faction?.name ?? rng.pick(RAIDER_GANGS);
@@ -699,6 +713,8 @@ export class Simulation {
       raid.members.push(r.id);
     }
     this.raids.push(raid);
+    raid.bySea = beach != null;
+    if (raid.bySea) this.log('Longboats run up onto the beach, and warriors leap into the surf!', 'bad');
     const lead = raid.leader ? world.getPawn(raid.leader) : null;
     this.log(`Raiders! ${n} warriors of ${gang} are coming${lead ? `, led by ${lead.first}` : ''}.`, 'bad', lead?.id ?? null);
     if (tower) this.log('Lookouts in the watchtower sound the horn: the settlers have time to ready themselves.', 'info');
@@ -765,7 +781,10 @@ export class Simulation {
 
   spawnCaravan() {
     const { world, rng } = this;
-    const edge = this.findEdgeTile();
+    // with a dock, traders often come by water and tie up at the quay
+    const landing = bargeLanding(this);
+    const quay = landing != null && rng.chance(0.65) ? landing : null;
+    const edge = quay ?? this.findEdgeTile();
     if (edge == null) return false;
     const from = pickTrader(this);
     const caravan = { id: world.newId(), members: [], traded: false, arrived: this.tick, factionId: from?.id ?? null };
@@ -783,8 +802,16 @@ export class Simulation {
       grain: rng.int(0, 30), flax: rng.int(0, 10), cloth: rng.int(0, 4),
       chicken: rng.chance(0.6) ? rng.int(1, 4) : 0, goat: rng.chance(0.4) ? rng.int(1, 2) : 0,
     };
+    if (quay != null) {
+      caravan.barge = true;
+      for (const k in caravan.goods) caravan.goods[k] = Math.round(caravan.goods[k] * 1.5);
+      for (const id of caravan.members) {
+        const m = world.getPawn(id);
+        if (m) m.leaveAt = this.tick + 20 * TICKS_PER_HOUR;
+      }
+    }
     this.caravans.push(caravan);
-    this.log(`A trade caravan of ${n} merchants${from ? ` from ${from.name}` : ''} approaches.`, 'good');
+    this.log(quay != null ? `A trade barge${from ? ` from ${from.name}` : ''} ties up at the dock, heavy with goods.` : `A trade caravan of ${n} merchants${from ? ` from ${from.name}` : ''} approaches.`, 'good');
     return true;
   }
 
@@ -810,7 +837,7 @@ export class Simulation {
     const inv = world.inventory;
     // a market stall gets better prices from the merchants
     const market = hasMarket(this);
-    const rate = market ? 1.15 : 1;
+    const rate = (market ? 1.15 : 1) * (cv.barge ? 1.08 : 1);
     const reserve = reserveOf(this);
     let budget = (inv.silver ?? 0) * rate;
     const spare = {};

@@ -159,3 +159,9 @@ h4 { margin: 12px 0 4px; font-size: 11px; color: var(--muted); text-transform: u
 .badge.lead { background: #3a3220; color: var(--gold); }
 .badge.cult { background: #3a1818; color: #ff9a8a; }
 .backstory { margin: 2px 0 4px; }
+.faction { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; margin-bottom: 6px; }
+.fhead { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.fstat { margin-left: auto; font-size: 11px; padding: 1px 6px; border-radius: 4px; background: #262c3c; }
+.fstat.hostile { color: #ff9a8a; background: #3a1818; }
+.fstat.friendly { color: #a8e0b0; background: #1c3020; }
+.fstat.allied { color: #fff0c8; background: #3a3220; }

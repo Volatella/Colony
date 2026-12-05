@@ -23,9 +23,10 @@ export function updateColonyNeeds(sim) {
   c.corpses = world.corpses.filter((k) => !k.buried).length;
   c.needsFeeding = cols.filter((p) => (p.downed || (p.inBed && p.disease)) && p.needs.food < 0.4).length;
   c.downed = cols.filter((p) => p.downed && !p.inBed && !p.carriedBy).length;
-  if (sim.society?.commandment?.id === 'mercy' && !sim.raids.some((r) => !r.over)) {
-    c.downed += sim.world.pawns.filter((p) => p.faction === 'raiders' && p.kind === 'human' && p.downed && !p.dead && !p.inBed && !p.carriedBy).length;
+  if (!sim.raids.some((r) => !r.over && !r.retreating) && (sim.society?.commandment?.id === 'mercy' || (c.foodDays ?? 0) > 1.5)) {
+    c.downed += sim.world.pawns.filter((p) => (p.faction === 'raiders' || p.faction === 'prisoner') && p.kind === 'human' && p.downed && !p.dead && !p.inBed && !p.carriedBy).length;
   }
+  c.prisoners = sim.world.pawns.filter((p) => p.faction === 'prisoner' && !p.dead && !p.left && !p.downed).length;
   c.needsTending = cols.filter((p) => (p.bleeding > 0.05 || p.disease || p.injuries.some((i) => !i.tended) || p.downed) && (p.lastTended ?? -1e9) < sim.tick - 480).length;
   let ripe = 0, unsown = 0, farmTiles = 0;
   for (const i of sim.farmTiles) {
@@ -56,10 +57,12 @@ export function updateColonyNeeds(sim) {
   c.wantIron = !full && hasShop && world.inventory.iron < 12;
   const toolsOwned = world.inventory.tools + adults.filter((p) => p.gear.tool).length;
   const weaponsOwned = world.inventory.weapons + adults.filter((p) => p.gear.weapon).length;
+  const bowsOwned = (world.inventory.bows ?? 0) + adults.filter((p) => p.gear.bow).length;
   c.craftWant = null;
   if (hasShop) {
     if (toolsOwned < adults.length && world.inventory.iron >= 3 && world.inventory.wood >= 6) c.craftWant = 'tools';
     else if (weaponsOwned < Math.ceil(adults.length * 0.6) && world.inventory.stone >= 3 && world.inventory.wood >= 5) c.craftWant = 'weapons';
+    else if ((sim.stats.raids ?? 0) > 0 && bowsOwned < Math.ceil(adults.length * 0.4) && world.inventory.wood >= 20) c.craftWant = 'bows';
   }
   c.beds = bedsFor(world);
 }
@@ -93,8 +96,63 @@ export function planProjects(sim) {
   if (c.pop >= 6 && !has('infirmary')) return place(sim, 'infirmary', 5);
   if (c.pop >= 10 && has('shrine') < 2 && avgFaith(sim) > 50) return place(sim, 'shrine', 6);
   if (c.pop >= 9 && has('campfire') < 2) return place(sim, 'campfire', 6);
+  // defences, once the colony has learned that raiders come
+  if ((sim.stats.raids ?? 0) > 0 && c.pop >= 4) {
+    if (!has('watchtower') && world.inventory.wood >= 25) return placeTower(sim);
+    if (has('barricade') < Math.min(10, 2 + c.pop) && world.inventory.wood >= 20) return placeBarricades(sim);
+  }
   // a spare hut lets the colony grow
   if (beds < c.pop + 2 && c.pop >= 4 && world.inventory.wood > 60) return place(sim, 'hut', 7);
+}
+
+/** A watchtower on the side raiders last came from. */
+function placeTower(sim) {
+  const { world } = sim;
+  const { x: cx, y: cy } = world.center;
+  const from = sim.lastRaidFrom ?? { x: cx + 10, y: cy };
+  const ang = Math.atan2(from.y - cy, from.x - cx);
+  for (let r = 6; r < 14; r++) {
+    for (let k = 0; k < 7; k++) {
+      const a = ang + (k - 3) * 0.25;
+      const x = Math.round(cx + Math.cos(a) * r) - 1, y = Math.round(cy + Math.sin(a) * r) - 1;
+      if (world.canPlace('watchtower', x, y, 1)) {
+        const b = world.placeBuilding('watchtower', x, y, false);
+        b.priority = 4;
+        sim.log('The settlers have begun a watchtower.', 'info');
+        return b;
+      }
+    }
+  }
+  return place(sim, 'watchtower', 5);
+}
+
+/** A short line of barricades, every other tile, across the approach raiders last used. */
+function placeBarricades(sim) {
+  const { world } = sim;
+  const { x: cx, y: cy } = world.center;
+  const from = sim.lastRaidFrom ?? { x: cx + 10, y: cy };
+  const ang = Math.atan2(from.y - cy, from.x - cx);
+  let placed = 0;
+  for (const r of [8, 9, 7]) {
+    for (let k = -4; k <= 4 && placed < 3; k += 2) {
+      const a = ang + k * 0.11;
+      const x = Math.round(cx + Math.cos(a) * r), y = Math.round(cy + Math.sin(a) * r);
+      if (!world.inBounds(x, y) || !world.canPlace('barricade', x, y, 0) || world.farm[world.idx(x, y)]) continue;
+      // keep gaps so the line never walls anyone in
+      let near = false;
+      for (let dy = -1; dy <= 1 && !near; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const j = world.inBounds(x + dx, y + dy) ? world.buildingAt[world.idx(x + dx, y + dy)] : -1;
+        if (j >= 0 && world.buildings.get(j)?.type === 'barricade') near = true;
+      }
+      if (near) continue;
+      const b = world.placeBuilding('barricade', x, y, false);
+      b.priority = 6;
+      placed++;
+    }
+    if (placed) break;
+  }
+  if (placed) sim.log(`The settlers are raising barricades against raiders.`, 'info');
+  return placed;
 }
 
 function avgFaith(sim) {

@@ -6,6 +6,7 @@ import { WEATHER, CONDITIONS } from '../sim/environment.js';
 import { describeHealth } from '../sim/pawn.js';
 import { CROP_IDS } from '../sim/world.js';
 import { COMMANDMENTS, COMMANDMENT_COST, issueCommandment, leaderOf, backstoryOf, isRestDay } from '../sim/society.js';
+import { statusOf, STATUS_LABEL, attitudeColor, factionById } from '../sim/factions.js';
 import { listSaves, saveToSlot, loadFromSlot, deleteSlot, getSettings, setSettings } from './storage.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -254,6 +255,7 @@ export class UI {
     this.renderSettlerBar();
     if (this.tab === 'inspect') this.renderInspector(force);
     if (this.tab === 'colony') this.renderColony();
+    if (this.tab === 'world') this.renderWorld();
     if (this.tab === 'chronicle') this.renderChronicle(force);
     const banner = $('#banner');
     if (sim.extinct) {
@@ -321,7 +323,9 @@ export class UI {
         ${this.meter('Hunger', p.needs.food, '#e0a040')}
         <div class="actions">${['smite', 'bless'].map((a) => this.actionBtn(a, p)).join('')}</div>`;
     }
-    const facLabel = p.faction === 'raiders' ? '<span class="neg">Raider</span>' : p.faction === 'traders' ? 'Merchant' : p.faction === 'gone' ? 'Deserter' : 'Settler';
+    const ally = p.faction === 'allies' ? factionById(sim, p.allyOf) : null;
+    const facLabel = p.faction === 'raiders' ? `<span class="neg">${p.raidLeader ? 'Warlord' : 'Raider'}</span>` : p.faction === 'traders' ? 'Merchant' : p.faction === 'gone' ? 'Deserter'
+      : p.faction === 'prisoner' ? '<span style="color:#ffc890">Prisoner</span>' : p.faction === 'released' ? 'Released captive' : ally ? `<span style="color:${ally.color}">Ally from ${esc(ally.name)}</span>` : 'Settler';
     const ageLabel = p.child ? `child, ${Math.floor(p.age)}` : `${Math.floor(p.age)}`;
     const leader = leaderOf(sim) === p;
     let html = `<h2>${esc(p.name)} ${p.prophet ? '<span title="Prophet">☼</span>' : ''}${leader ? ' <span title="Leader of the colony" class="badge lead">♛ Leader</span>' : ''}${p.cultist ? ` <span class="badge cult" title="${esc(sim.society.cultName ?? 'the cult')}">⛧ Cultist</span>` : ''}</h2>
@@ -330,6 +334,14 @@ export class UI {
     html += `<div><b>${p.mental ? `<span class="neg">${esc(p.job?.label ?? 'Mental break')}</span>` : esc(p.job?.label ?? 'Idle')}</b>${p.carry ? ` <span class="muted">(carrying ${p.carry.qty} ${esc(ITEMS[p.carry.type].name.toLowerCase())})</span>` : ''}</div>`;
     html += `<div class="traits">${p.traits.map((t) => `<span class="trait" data-tip="${esc(TRAITS[t].desc)}">${esc(TRAITS[t].name)}</span>`).join('')}
       ${p.gear.tool ? '<span class="trait" data-tip="Works 30% faster">Tools</span>' : ''}${p.gear.weapon ? '<span class="trait" data-tip="Deals far more damage in a fight">Spear</span>' : ''}</div>`;
+    if (p.prisoner) {
+      const from = factionById(sim, p.prisoner.from);
+      html += `<h4>Captivity</h4>${this.meter('Resistance', Math.min(1, p.prisoner.resistance / 100), '#ffc890', Math.max(0, Math.round(p.prisoner.resistance)))}
+        <div class="small muted">Held ${((sim.tick - p.prisoner.since) / 1440).toFixed(1)} days${from ? ` · from ${esc(from.name)}` : ''}. Wardens wear down resistance; at zero they join.</div>
+        <div class="actions">${this.actionBtn('turncoat', p)}</div>`;
+    } else if (p.faction === 'raiders' && !p.dead) {
+      html += `<div class="actions">${['turncoat', 'smite'].map((a) => this.actionBtn(a, p)).join('')}</div>`;
+    }
     const bs = backstoryOf(p);
     if (bs && !p.dead) {
       html += `<div class="small backstory">${[bs.childhood, bs.adulthood].filter(Boolean).map((s) => `<span class="trait" data-tip="${esc(s.desc)}">${esc(s.name)}</span>`).join(' ')}</div>`;
@@ -437,6 +449,45 @@ export class UI {
     const cult = sim.world.colonists().filter((p) => p.cultist);
     if (soc.cultName && cult.length) html += `<div class="neg">Cult</div><div class="neg">${esc(soc.cultName)} (${cult.length})</div>`;
     return html + '</div>';
+  }
+
+  renderWorld() {
+    const sim = this.sim;
+    const fx = sim.factions;
+    let html = '<h2>Neighbours</h2><div class="sub">Settlements and gangs beyond the map edge remember how they were treated.</div>';
+    for (const f of fx.list) {
+      const st = statusOf(f);
+      const pct = (f.attitude + 100) / 200;
+      html += `<div class="faction"><div class="fhead"><span class="dot" style="background:${f.color}"></span><b>${esc(f.name)}</b>
+        <span class="small muted">${f.kind === 'gang' ? 'raider gang' : 'settlement'} · ${esc(f.leader)}</span>
+        <span class="fstat ${st}">${STATUS_LABEL[st]}</span></div>
+        <div class="meter"><span class="lbl">Attitude</span><div class="track"><div style="width:${pct * 100}%;background:${attitudeColor(f.attitude)}"></div></div><span class="num">${Math.round(f.attitude)}</span></div>
+        ${f.peaceUntil > sim.tick ? `<div class="small pos">At peace for ${((f.peaceUntil - sim.tick) / 1440).toFixed(1)} more days</div>` : ''}
+        ${f.captives.length ? `<div class="small neg">Holding captive: ${f.captives.map((c) => esc(c.first)).join(', ')}</div>` : ''}
+      </div>`;
+    }
+    const pending = fx.pendingRaids.filter((r) => r.at > sim.tick);
+    if (pending.length) html += `<div class="small neg">A threatened attack is coming.</div>`;
+    const pris = sim.world.pawns.filter((p) => p.faction === 'prisoner' && !p.dead && !p.left);
+    html += `<h4>Prisoners (${pris.length})</h4>`;
+    if (!pris.length) html += '<div class="small muted">None. Raiders who fall in battle are carried in once the fighting stops.</div>';
+    for (const p of pris) {
+      html += `<div class="list-row" data-action="select-pawn" data-pawn="${p.id}"><span class="nm">${esc(p.first)}</span><span class="small muted">${p.downed ? 'wounded' : `resistance ${Math.max(0, Math.round(p.prisoner?.resistance ?? 0))}`}</span></div>`;
+    }
+    const allies = sim.world.pawns.filter((p) => p.faction === 'allies' && !p.dead && !p.left);
+    if (allies.length) {
+      html += `<h4>Allied warriors (${allies.length})</h4>` + allies.map((p) => `<div class="list-row" data-action="select-pawn" data-pawn="${p.id}"><span class="nm">${esc(p.name)}</span><span class="small muted">${esc(p.job?.label ?? '')}</span></div>`).join('');
+    }
+    if (fx.log.length) {
+      html += '<h4>Recent dealings</h4>' + fx.log.slice(-8).reverse().map((e) => {
+        const f = factionById(sim, e.f);
+        return `<div class="small"><span class="${e.delta >= 0 ? 'pos' : 'neg'}">${e.delta >= 0 ? '+' : ''}${e.delta}</span> ${esc(f?.name ?? '?')}: ${esc(e.why)} <span class="muted">· ${esc(sim.dateString(e.tick))}</span></div>`;
+      }).join('');
+    }
+    html += `<h4>Defences</h4><div class="grid2 small"><div>Watchtowers</div><div>${sim.world.buildingsOf('watchtower').filter((b) => b.built).length}</div>
+      <div>Barricades</div><div>${sim.world.buildingsOf('barricade').filter((b) => b.built).length}</div>
+      <div>Archers</div><div>${sim.world.colonists().filter((p) => p.gear.bow).length}</div><div>Raids endured</div><div>${sim.stats.raids ?? 0}</div></div>`;
+    $('#tab-world').innerHTML = html;
   }
 
   renderColony() {
@@ -552,10 +603,10 @@ export class UI {
   // ------------------------------------------------------------ event cards
   maybeCard(e) {
     if (!this.settings.eventCards || e.kind === 'divine' || e.kind === 'info') return;
-    const major = e.kind === 'death' || e.kind === 'birth' || /^Raiders!|married|has fallen|warband|stalking|wandered in|plague|caravan/i.test(e.text);
+    const major = e.kind === 'death' || e.kind === 'birth' || /^Raiders!|married|has fallen|warband|stalking|wandered in|plague|caravan|tribute|alliance|carried off|Horns on the road|is now hostile/i.test(e.text);
     if (!major || $('#modal').hidden === false) return;
     const title = e.kind === 'death' ? 'A death in the colony' : e.kind === 'birth' ? 'A new life' : /^Raiders!/.test(e.text) ? 'Raid!' :
-      /married/.test(e.text) ? 'A wedding' : /wandered in/.test(e.text) ? 'A newcomer' : /caravan/.test(e.text) ? 'Visitors' : 'Fate stirs';
+      /married/.test(e.text) ? 'A wedding' : /wandered in/.test(e.text) ? 'A newcomer' : /caravan/.test(e.text) ? 'Visitors' : /tribute/.test(e.text) ? 'Envoys' : /alliance/.test(e.text) ? 'An alliance' : /carried off/.test(e.text) ? 'Taken!' : /Horns on the road/.test(e.text) ? 'Allies arrive' : /is now hostile/.test(e.text) ? 'A new enemy' : 'Fate stirs';
     const card = $('#event-card');
     if (!card.hidden) {
       card.querySelector('.lines').insertAdjacentHTML('beforeend', `<div>${esc(e.text)}</div>`);

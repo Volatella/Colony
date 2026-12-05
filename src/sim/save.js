@@ -49,6 +49,8 @@ export function serialize(sim) {
     director: clone(sim.director),
     storyteller: clone(sim.storyteller),
     society: clone(sim.society),
+    factions: clone(sim.factions),
+    lastRaidFrom: sim.lastRaidFrom ?? null,
     chronicle: sim.chronicle.slice(-400),
     farmTiles: [...sim.farmTiles],
     pendingMeteors: clone(sim.pendingMeteors),
@@ -95,6 +97,8 @@ export function restoreInto(sim, json) {
   sim.director = d.director;
   sim.storyteller = d.storyteller;
   if (d.society) sim.society = d.society;
+  if (d.factions) sim.factions = d.factions;
+  sim.lastRaidFrom = d.lastRaidFrom ?? undefined;
   sim.chronicle = d.chronicle;
   sim.farmTiles = new Set(d.farmTiles);
   sim.pendingMeteors = d.pendingMeteors ?? [];
@@ -116,7 +120,7 @@ export function restoreInto(sim, json) {
   w.corpses = s.corpses;
   w.buildings = new Map(s.buildings.map((b) => [b.id, { ...b, incoming: {} }]));
   w.nextId = s.nextId;
-  w.inventory = s.inventory;
+  w.inventory = { ...w.inventory, ...s.inventory };
   w.center = s.center;
   w.marks = new Set(s.marks);
   w.blessed = new Set(s.blessed);
@@ -125,7 +129,7 @@ export function restoreInto(sim, json) {
   w.allDirty = true;
   w.dirty = new Set();
   w.pawns = s.pawns.map((p) => {
-    const q = { ...p, job: null, path: null, asleep: false, moveT: 1, px: p.x, py: p.y, waitUntil: 0, carriedBy: null };
+    const q = { ...p, gear: { tool: false, weapon: false, bow: false, ...p.gear }, job: null, path: null, asleep: false, moveT: 1, px: p.x, py: p.y, waitUntil: 0, carriedBy: null };
     if (q.carry && !q.carry.stolen && q.faction === 'colony' && !q.dead) {
       w.inventory[q.carry.type] = (w.inventory[q.carry.type] ?? 0) + q.carry.qty;
       q.carry = null;

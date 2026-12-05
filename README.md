@@ -45,8 +45,13 @@ browsers block ES modules on `file://`.)
 - **Commandments**: lay one standing law on the colony — Honour the Dead, Abstain from Flesh,
   Keep the Day of Rest, Show Mercy, Pray Each Day, Live in Peace. Kept, it builds faith;
   broken, it brings guilt.
-- **30 Director powers** across Grace, Nature, Wrath and Fate — from Blessing, Manna and
-  Resurrection to Meteor, Plague, Earthquake and Raiders, to Kindle Love, Sow Discord and Madness.
+- **Neighbours and war**: rival settlements and raider gangs that remember how they were
+  treated. Envoys bring gifts or demand tribute, alliances send warriors to your aid, and
+  raids are led by warlords. Settlers build watchtowers and barricades, craft bows, take
+  prisoners and win them over. Raiders may carry off the fallen, who can be ransomed.
+- **38 Director powers** across Grace, Nature, Wrath and Fate — from Blessing, Manna and
+  Resurrection to Meteor, Plague, Earthquake and Raiders, to Kindle Love, Sow Discord and Madness — and the
+  diplomatic Peace Treaty, Call to Arms, Sow Enmity and Turn Coat.
 - **Storytellers** (None, Gentle Muse, Balanced Fate, Cruel Ruin) that send events on their
   own, so the colony has a story even while you only watch. A sandbox mode gives unlimited Favor.
 

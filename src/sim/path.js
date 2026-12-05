@@ -48,11 +48,12 @@ class Heap {
 let cache = null;
 function buffers(n) {
   if (!cache || cache.n !== n) {
-    cache = { n, g: new Float32Array(n), from: new Int32Array(n), stamp: new Uint32Array(n), gen: 0 };
+    cache = { n, g: new Float32Array(n), from: new Int32Array(n), stamp: new Uint32Array(n), closed: new Uint32Array(n), gen: 0 };
   }
   cache.gen++;
   if (cache.gen > 4e9) {
     cache.stamp.fill(0);
+    cache.closed.fill(0);
     cache.gen = 1;
   }
   return cache;
@@ -75,7 +76,7 @@ export function findPath(world, start, opts) {
   const { w } = world;
   const n = world.w * world.h;
   const B = buffers(n);
-  const { g, from, stamp, gen } = B;
+  const { g, from, stamp, closed, gen } = B;
   const goal = opts.goal ?? -1;
   const gx = goal >= 0 ? goal % w : 0, gy = goal >= 0 ? (goal / w) | 0 : 0;
   const maxNodes = opts.maxNodes ?? 6000;
@@ -90,10 +91,12 @@ export function findPath(world, start, opts) {
     }
     return false;
   };
+  // snow makes every step dearer; scale the estimate so deep snow doesn't exhaust the search budget
+  const hw = 1 + (world.snowLevel > 0.3 ? world.snowLevel * 0.6 : 0);
   const h = (i) => {
     if (goal < 0) return 0;
     const dx = Math.abs((i % w) - gx), dy = Math.abs(((i / w) | 0) - gy);
-    return Math.max(dx, dy) + 0.41 * Math.min(dx, dy);
+    return (Math.max(dx, dy) + 0.41 * Math.min(dx, dy)) * hw;
   };
   const heap = new Heap();
   stamp[start] = gen;
@@ -103,6 +106,9 @@ export function findPath(world, start, opts) {
   let expanded = 0;
   while (heap.size) {
     const cur = heap.pop();
+    // stale entries (a cheaper route was found later) are skipped without spending budget
+    if (closed[cur] === gen) continue;
+    closed[cur] = gen;
     if (isGoal(cur)) {
       const path = [];
       let c = cur;
@@ -119,7 +125,7 @@ export function findPath(world, start, opts) {
       const nx = cx + dx, ny = cy + dy;
       if (nx < 0 || ny < 0 || nx >= w || ny >= world.h) continue;
       const ni = ny * w + nx;
-      if (!world.passable(ni)) continue;
+      if (!world.passable(ni) || closed[ni] === gen) continue;
       if (dx && dy && (!world.passable(cy * w + nx) || !world.passable(ny * w + cx))) continue;
       let step = world.moveCost(ni) * (dx && dy ? 1.41 : 1);
       if (opts.avoid) step += opts.avoid(ni);

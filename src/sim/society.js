@@ -365,11 +365,12 @@ function dailyCult(sim) {
 // ------------------------------------------------------------------ mercy: recruiting repentant raiders
 
 export function tryRepent(sim, p) {
-  if (p.faction !== 'raiders' || !hasCommandment(sim, 'mercy') || !p.inBed) return false;
+  if ((p.faction !== 'raiders' && p.faction !== 'prisoner') || !hasCommandment(sim, 'mercy') || !p.inBed) return false;
   const chance = 0.55 + (sim.society.leader ? 0.1 : 0);
   if (!sim.rng.chance(chance)) return false;
   p.faction = 'colony';
   p.raidId = null;
+  p.prisoner = null;
   p.retreating = false;
   p.last = sim.rng.pick(LAST);
   p.name = `${p.first} ${p.last}`;

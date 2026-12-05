@@ -10,7 +10,7 @@ import {
 } from './pawn.js';
 import { tickJob, hereOf, cheb, jobWander } from './jobs.js';
 import {
-  chooseColonistJob, chooseAnimalJob, chooseRaiderJob, chooseVisitorJob, startMentalBreak, nearestThreat, leaveMapJob,
+  chooseColonistJob, chooseAnimalJob, chooseRaiderJob, chooseVisitorJob, chooseAllyJob, choosePrisonerJob, startMentalBreak, nearestThreat, leaveMapJob,
 } from './ai.js';
 import { makeEnv, tickEnvironment, ignite, dailySpoilage, WEATHER, hasCondition, computeTemperature } from './environment.js';
 import { updateColonyNeeds, planProjects, chooseGraveyard } from './planner.js';
@@ -21,6 +21,8 @@ import { RAIDER_GANGS, COLONY_NAMES } from './names.js';
 import { an, capitalize } from './text.js';
 import { serialize, restoreInto } from './save.js';
 import { makeSociety, hourlySociety, dailySociety, societyMood, tryRepent, electLeader } from './society.js';
+import { makeFactions, hourlyFactions, dailyFactions, pickRaider, pickTrader, onRaidStart, changeAttitude, factionById, carryOffCaptive } from './factions.js';
+import { towerVolley } from './combat.js';
 
 const DISEASES = {
   flu: { name: 'Flu', rate: 0.012, imm: 0.022, drain: 0.15, contagion: 0.02 },
@@ -46,6 +48,8 @@ export class Simulation {
     };
     this.storyteller = makeStoryteller();
     this.society = makeSociety();
+    // a separate stream so neighbours don't perturb world generation
+    this.factions = makeFactions(new RNG((this.seed ^ 0x5f3759df) >>> 0));
     if (opts.storyteller) this.storyteller.mode = opts.storyteller;
     this.chronicle = [];
     this.effects = [];
@@ -149,6 +153,7 @@ export class Simulation {
       for (const m of due) this.meteorImpact(m.tile);
     }
     tickStoryteller(this);
+    if (this.tick % 60 === 30) towerVolley(this);
     for (const e of this.effects) e.t++;
     if (this.tick % 10 === 0) this.effects = this.effects.filter((e) => e.t < e.life);
     // tidy creatures that are gone for good
@@ -201,6 +206,9 @@ export class Simulation {
     if (p.kind === 'animal') return chooseAnimalJob(this, p);
     if (p.faction === 'raiders') return chooseRaiderJob(this, p);
     if (p.faction === 'traders') return chooseVisitorJob(this, p);
+    if (p.faction === 'allies') return chooseAllyJob(this, p);
+    if (p.faction === 'prisoner') return choosePrisonerJob(this, p);
+    if (p.faction === 'released') return leaveMapJob(this, p, 'Heading home');
     if (p.faction === 'colony') return chooseColonistJob(this, p);
     return jobWander(this, p);
   }
@@ -303,6 +311,7 @@ export class Simulation {
     }
     hourlySocial(this);
     hourlySociety(this);
+    hourlyFactions(this);
     // favor
     const d = this.director;
     d.maxFavor = 100 + 30 * world.buildingsOf('shrine').length;
@@ -378,13 +387,22 @@ export class Simulation {
       p.hp = Math.min(p.maxHp, p.hp + rate);
       if (p.hp > p.maxHp * 0.95) p.injuries = [];
     }
-    if (p.downed && p.hp >= p.maxHp * 0.42 && p.bleeding < 0.3) {
+    // with no one left standing to help, the downed crawl to the stores and struggle up sooner
+    const alone = p.faction === 'colony' && p.kind === 'human' && p.downed && !world.colonists(false).length && !this.raids.some((r) => !r.over);
+    if (alone && p.needs.food < 0.25) {
+      const food = ['meal', 'grain', 'berries', 'meat'].find((f) => world.inventory[f] > 0);
+      if (food) {
+        world.inventory[food]--;
+        p.needs.food = Math.min(1, p.needs.food + 0.6);
+      }
+    }
+    if (p.downed && p.hp >= p.maxHp * (alone ? 0.28 : 0.42) && p.bleeding < 0.3) {
       p.downed = false;
       if (p.inBed) {
         p.inBed = null;
         world.releaseAll(p.id);
       }
-      if (p.faction === 'raiders' && !tryRepent(this, p)) p.retreating = true;
+      if ((p.faction === 'raiders' || p.faction === 'prisoner') && !tryRepent(this, p) && p.faction === 'raiders') p.retreating = true;
       if (p.kind === 'human' && p.faction === 'colony') this.log(`${p.first} is back on their feet.`, 'good', p.id);
     }
     // downed humans in the open slowly worsen if untreated
@@ -457,6 +475,7 @@ export class Simulation {
     dailySpoilage(this);
     dailySocial(this);
     dailySociety(this);
+    dailyFactions(this);
     if (this.dayOfSeason === 0) {
       const s = SEASONS[this.season];
       if (this.season === 0 && this.day > 0) {
@@ -596,25 +615,43 @@ export class Simulation {
     return null;
   }
 
-  spawnRaid(scale = 1) {
+  spawnRaid(scale = 1, factionId = null) {
     const { world, rng } = this;
     const edge = this.findEdgeTile();
     if (edge == null) return false;
-    const gang = rng.pick(RAIDER_GANGS);
+    const faction = factionId ? factionById(this, factionId) : pickRaider(this);
+    const gang = faction?.name ?? rng.pick(RAIDER_GANGS);
     const pop = this.colony.pop ?? 3;
     const early = this.day < 15 ? 0.7 : 1;
     const n = Math.max(1, Math.min(16, Math.round((1 + pop * 0.3) * scale * early + rng.int(0, 1))));
-    const raid = { id: world.newId(), gang, members: [], start: this.tick, size: n, retreating: false };
+    const raid = { id: world.newId(), gang, factionId: faction?.id ?? null, members: [], start: this.tick, size: n, retreating: false, leader: null };
+    const tower = world.buildingsOf('watchtower').some((b) => b.built);
     for (let k = 0; k < n; k++) {
       const t = this.findNear(world.tx(edge), world.ty(edge), 2);
       const r = makeRaider(this, world.tx(t), world.ty(t), gang);
       r.raidId = raid.id;
+      r.fromFaction = faction?.id ?? null;
+      if (k === 0 && n >= 3) {
+        // a warlord leads larger raids; if they fall, the rest lose heart
+        r.raidLeader = true;
+        r.skills.combat = Math.min(20, r.skills.combat + 3);
+        r.gear.weapon = true;
+        r.hp = r.maxHp = r.maxHp * 1.25;
+        raid.leader = r.id;
+      }
+      // spotted from the watchtower: the raiders are seen long before they strike
+      if (tower) r.waitUntil = this.tick + 90;
       world.addPawn(r);
       raid.members.push(r.id);
     }
     this.raids.push(raid);
-    this.log(`Raiders! ${n} warriors of ${gang} are coming.`, 'bad');
+    const lead = raid.leader ? world.getPawn(raid.leader) : null;
+    this.log(`Raiders! ${n} warriors of ${gang} are coming${lead ? `, led by ${lead.first}` : ''}.`, 'bad', lead?.id ?? null);
+    if (tower) this.log('Lookouts in the watchtower sound the horn: the settlers have time to ready themselves.', 'info');
     this.effects.push({ type: 'alert', x: world.tx(edge), y: world.ty(edge), t: 0, life: 240 });
+    this.stats.raids = (this.stats.raids ?? 0) + 1;
+    this.lastRaidFrom = { x: world.tx(edge), y: world.ty(edge) };
+    onRaidStart(this, raid);
     return true;
   }
 
@@ -624,8 +661,11 @@ export class Simulation {
       const members = raid.members.map((id) => world.getPawn(id)).filter(Boolean);
       const active = members.filter((m) => !m.dead && !m.downed && !m.left);
       const colonistsUp = world.colonists(false).length;
-      if (!raid.retreating && (active.length <= raid.size * 0.5 || this.tick - raid.start > 1.3 * TICKS_PER_DAY || colonistsUp === 0)) {
+      const leader = raid.leader ? world.getPawn(raid.leader) : null;
+      const leaderFell = leader && (leader.dead || leader.downed || leader.faction !== 'raiders');
+      if (!raid.retreating && (leaderFell || active.length <= raid.size * 0.5 || this.tick - raid.start > 1.3 * TICKS_PER_DAY || colonistsUp === 0)) {
         raid.retreating = true;
+        if (leaderFell && active.length) this.log(`${leader.first} has fallen — ${raid.gang} lose heart.`, 'good', leader.id);
         for (const m of active) {
           m.retreating = true;
           if (m.job) this.endJob(m, 'retreat');
@@ -635,6 +675,17 @@ export class Simulation {
       if (!active.length && !raid.over) {
         raid.over = true;
         const killed = members.filter((m) => m.dead).length;
+        const f = factionById(this, raid.factionId);
+        if (f && f.kind === 'settlement' && killed) changeAttitude(this, f, -3 * killed, `${killed} of their warriors died`);
+        for (const a of world.pawns) {
+          if (a.faction === 'allies' && !a.dead) {
+            const af = factionById(this, a.allyOf);
+            if (af && !raid.thanked?.includes(af.id)) {
+              raid.thanked = [...(raid.thanked ?? []), af.id];
+              changeAttitude(this, af, 6, 'fought side by side');
+            }
+          }
+        }
         if (world.colonists().length) {
           this.log(killed ? `The raid is over. ${killed} of ${raid.gang} lie dead.` : `${capitalize(raid.gang)} have been driven off.`, 'good');
           for (const p of world.colonists()) addThought(this, p, 'victory');
@@ -662,7 +713,8 @@ export class Simulation {
     const { world, rng } = this;
     const edge = this.findEdgeTile();
     if (edge == null) return false;
-    const caravan = { id: world.newId(), members: [], traded: false, arrived: this.tick };
+    const from = pickTrader(this);
+    const caravan = { id: world.newId(), members: [], traded: false, arrived: this.tick, factionId: from?.id ?? null };
     const n = rng.int(2, 3);
     for (let k = 0; k < n; k++) {
       const t = this.findNear(world.tx(edge), world.ty(edge), 2);
@@ -673,11 +725,11 @@ export class Simulation {
       caravan.members.push(p.id);
     }
     caravan.goods = {
-      herbs: rng.int(4, 12), iron: rng.int(8, 25), meal: rng.int(10, 30), tools: rng.int(0, 3), weapons: rng.int(0, 2),
+      herbs: rng.int(4, 12), iron: rng.int(8, 25), meal: rng.int(10, 30), tools: rng.int(0, 3), weapons: rng.int(0, 2), bows: rng.int(0, 2),
       grain: rng.int(0, 30),
     };
     this.caravans.push(caravan);
-    this.log(`A trade caravan of ${n} merchants approaches.`, 'good');
+    this.log(`A trade caravan of ${n} merchants${from ? ` from ${from.name}` : ''} approaches.`, 'good');
     return true;
   }
 
@@ -699,10 +751,10 @@ export class Simulation {
 
   trade(cv) {
     const { world } = this;
-    const VALUE = { wood: 1, stone: 1, iron: 3, berries: 0.6, grain: 0.7, meat: 0.8, meal: 2, herbs: 4, tools: 18, weapons: 14 };
+    const VALUE = { wood: 1, stone: 1, iron: 3, berries: 0.6, grain: 0.7, meat: 0.8, meal: 2, herbs: 4, tools: 18, weapons: 14, bows: 10 };
     const c = this.colony;
     // what the colony can spare
-    const reserve = { wood: c.woodTarget ?? 40, stone: c.stoneTarget ?? 15, meal: c.pop * 4, grain: c.pop * 4, berries: 0, meat: c.pop * 2, iron: 10, herbs: 6, tools: 0, weapons: 0 };
+    const reserve = { wood: c.woodTarget ?? 40, stone: c.stoneTarget ?? 15, meal: c.pop * 4, grain: c.pop * 4, berries: 0, meat: c.pop * 2, iron: 10, herbs: 6, tools: 0, weapons: 0, bows: 0 };
     let budget = 0;
     const spare = {};
     for (const k in VALUE) {
@@ -712,7 +764,7 @@ export class Simulation {
     }
     const bought = [];
     let spent = 0;
-    const wishes = ['herbs', 'tools', 'meal', 'iron', 'weapons', 'grain'];
+    const wishes = ['herbs', 'tools', 'meal', 'iron', 'weapons', 'bows', 'grain'];
     if (c.foodDays < 6) wishes.unshift('meal', 'grain');
     for (const k of wishes) {
       while (cv.goods[k] > 0 && spent + VALUE[k] <= budget * 0.9) {
@@ -739,6 +791,8 @@ export class Simulation {
     for (const k of bought) counts[k] = (counts[k] ?? 0) + 1;
     const desc = Object.entries(counts).map(([k, n]) => `${n} ${k}`).join(', ');
     this.log(`The settlers traded their surplus for ${desc}.`, 'good');
+    const f = factionById(this, cv.factionId);
+    if (f) changeAttitude(this, f, 3);
     for (const p of world.colonists()) addThought(this, p, 'traded');
   }
 

@@ -5,6 +5,7 @@ import { findPath, isAdjacent } from './path.js';
 import { CROP_IDS } from './world.js';
 import { addThought, workSpeed, gainSkill, hasTrait, changeOpinion, traitVal } from './pawn.js';
 import { attack } from './combat.js';
+import { makePrisoner } from './factions.js';
 import { an } from './text.js';
 
 export const RUNNING = 0, DONE = 1, FAIL = 2;
@@ -649,7 +650,7 @@ export function jobCraft(sim, p) {
   if (!shop) return null;
   const want = sim.colony.craftWant;
   if (!want) return null;
-  const recipe = want === 'tools' ? { wood: 6, iron: 3 } : { wood: 5, stone: 3 };
+  const recipe = want === 'tools' ? { wood: 6, iron: 3 } : want === 'bows' ? { wood: 8 } : { wood: 5, stone: 3 };
   for (const k in recipe) if (world.inventory[k] < recipe[k]) return null;
   const storage = nearestStorage(world, p);
   if (!storage) return null;
@@ -676,7 +677,7 @@ export function jobCraft(sim, p) {
 
 export function jobEquip(sim, p) {
   const { world } = sim;
-  const want = !p.gear.tool && world.inventory.tools > 0 ? 'tools' : !p.gear.weapon && world.inventory.weapons > 0 ? 'weapons' : null;
+  const want = !p.gear.tool && world.inventory.tools > 0 ? 'tools' : !p.gear.weapon && world.inventory.weapons > 0 ? 'weapons' : !p.gear.bow && world.inventory.bows > 0 && p.skills.combat >= 3 ? 'bows' : null;
   if (!want) return null;
   const storage = nearestStorage(world, p);
   if (!storage) return null;
@@ -688,6 +689,7 @@ export function jobEquip(sim, p) {
         if (world.inventory[want] <= 0) return false;
         world.inventory[want]--;
         if (want === 'tools') p.gear.tool = true;
+        else if (want === 'bows') p.gear.bow = true;
         else p.gear.weapon = true;
       },
     },
@@ -803,16 +805,17 @@ export function jobRescue(sim, p) {
   const { world } = sim;
   const ok = (o) => o.downed && !o.dead && !o.carriedBy && !o.inBed && o.id !== p.id && !world.isReserved('rescue:' + o.id, p.id);
   let target = world.colonists().find(ok);
-  if (!target && hasCommandment(sim, 'mercy') && !sim.raids.some((r) => !r.over)) {
-    target = world.pawns.find((o) => o.faction === 'raiders' && o.kind === 'human' && ok(o));
+  // once the fighting is over, fallen raiders are carried in as prisoners (always under Mercy)
+  if (!target && !sim.raids.some((r) => !r.over && !r.retreating) && (hasCommandment(sim, 'mercy') || (sim.colony.foodDays ?? 0) > 1.5)) {
+    target = world.pawns.find((o) => (o.faction === 'raiders' || o.faction === 'prisoner') && o.kind === 'human' && ok(o));
   }
   if (!target) return null;
   const bed = findBed(sim, target, true);
   if (!bed) return null;
   world.reserve('rescue:' + target.id, p.id);
   world.reserve(bed.key, target.id);
-  return makeJob('rescue', `Carrying ${target.first} to bed`, [
-    { k: 'gotoPawn', target: target.id, range: 0 },
+  return makeJob('rescue', target.faction === 'colony' ? `Carrying ${target.first} to bed` : `Taking ${target.first} captive`, [
+    { k: 'gotoPawn', target: target.id, range: 1 },
     {
       k: 'act',
       fn: () => {
@@ -828,6 +831,7 @@ export function jobRescue(sim, p) {
         target.x = p.x;
         target.y = p.y;
         target.inBed = bed.b.id;
+        if (target.faction === 'raiders') makePrisoner(sim, target);
       },
     },
   ], {
@@ -996,7 +1000,7 @@ export function jobFirefight(sim, p) {
 
 export function jobFight(sim, p, enemy) {
   sim.world.reserve('fightc:' + p.id, p.id);
-  const ranged = p.gear.weapon ? 3 : 1;
+  const ranged = p.gear.bow ? 6 : p.gear.weapon ? 3 : 1;
   return makeJob('fight', `Fighting ${enemy.first ?? enemy.name}`, [{ k: 'attack', target: enemy.id, range: ranged, timeout: 600 }], { targetPawn: enemy.id, combat: true });
 }
 

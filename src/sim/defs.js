@@ -55,6 +55,7 @@ export const ITEMS = {
   herbs: { name: 'Healroot', color: '#70c080', medicine: true },
   tools: { name: 'Tools', color: '#a0a8b8', gear: 'tool' },
   weapons: { name: 'Spears', color: '#d0d0e0', gear: 'weapon' },
+  bows: { name: 'Bows', color: '#b08850', gear: 'bow' },
 };
 export const FOOD_ITEMS = ['meal', 'meat', 'grain', 'berries'];
 export const RAW_FOOD = ['meat', 'grain', 'berries'];
@@ -92,6 +93,14 @@ export const BUILDINGS = {
   workshop: {
     name: 'Workshop', w: 3, h: 2, cost: { wood: 40, stone: 20 }, work: 520, craft: true, flammable: true,
     color: '#806850', roof: '#4c5a66', desc: 'Crafts tools and spears from wood, stone and iron.',
+  },
+  barricade: {
+    name: 'Barricade', w: 1, h: 1, cost: { wood: 6 }, work: 50, cover: true, flammable: true,
+    color: '#7a5a30', desc: 'Sharpened stakes. Defenders beside it are much harder to hit.',
+  },
+  watchtower: {
+    name: 'Watchtower', w: 2, h: 2, cost: { wood: 30, stone: 10 }, work: 420, tower: true, flammable: true, light: 3,
+    color: '#7a6040', roof: '#5a4a3a', desc: 'Spots raiders early. While a settler is near, lookouts loose arrows at enemies in range.',
   },
   grave: {
     name: 'Grave', w: 1, h: 1, cost: {}, work: 50, flammable: false, color: '#5a5048', desc: 'Here lies a settler.',

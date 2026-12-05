@@ -45,6 +45,11 @@ export const THOUGHTS = {
   ateWithoutTable: { label: 'Ate food off the ground', mood: -2, hours: 6 },
   beautifulDay: { label: 'A beautiful day', mood: 3, hours: 6 },
   worship: { label: 'Worshipped with others', mood: 7, hours: 36 },
+  kidnapped: { label: 'A settler was carried off', mood: -6, hours: 96 },
+  lovedOneTaken: { label: 'Someone I love was taken', mood: -16, hours: 240 },
+  freed: { label: 'Free again', mood: 12, hours: 96 },
+  captiveReturned: { label: 'A captive came home', mood: 6, hours: 48 },
+  alliesCame: { label: 'Our allies answered', mood: 5, hours: 48 },
   feast: { label: 'Enjoyed a feast', mood: 10, hours: 60 },
   brokeCommandment: { label: 'Broke the Director\'s commandment', mood: -7, hours: 30, stack: 2 },
   keptCommandment: { label: 'Kept the commandment', mood: 3, hours: 26 },
@@ -97,7 +102,7 @@ function basePawn(world, x, y) {
     spouse: false,
     parents: [],
     carry: null,
-    gear: { tool: false, weapon: false },
+    gear: { tool: false, weapon: false, bow: false },
     mental: null,
     pregnant: null,
     attackCd: 0,
@@ -151,6 +156,7 @@ export function makeRaider(sim, x, y, gang) {
   p.name = `${p.first} of ${gang}`;
   p.skills.combat = sim.rng.int(3, 9 + Math.min(6, Math.floor(sim.day / 20)));
   p.gear.weapon = sim.rng.chance(Math.min(0.8, 0.35 + sim.day / 100));
+  p.gear.bow = sim.day >= 10 && sim.rng.chance(Math.min(0.35, 0.1 + sim.day / 200));
   p.faith = 0;
   p.needs.food = 1;
   return p;
@@ -231,7 +237,7 @@ export function damage(sim, p, amount, cause, kind = 'blunt', attacker = null) {
   const dmg = amount * tough;
   p.hp -= dmg;
   if (attacker) p.lastHitBy = attacker.id;
-  if (kind === 'cut' || kind === 'bite') p.bleeding += dmg * 0.035;
+  if (kind === 'cut' || kind === 'bite' || kind === 'arrow') p.bleeding += dmg * 0.035;
   if (dmg >= 3) {
     p.injuries.push({ kind, sev: dmg, tended: false, tick: sim.tick });
     if (p.injuries.length > 8) p.injuries.shift();
@@ -271,6 +277,7 @@ export function kill(sim, p, cause) {
   }
   world.corpses.push({ id: p.id, name: p.name, faction: p.faction, tile: here, tick: sim.tick, buried: false });
   if (p.gear.weapon && p.faction !== 'colony') world.dropItem(here, 'weapons', 1);
+  if (p.gear.bow && p.faction !== 'colony') world.dropItem(here, 'bows', 1);
   if (p.faction === 'colony') {
     sim.log(`${p.name} has died (${cause}).`, 'death', p.id);
     sim.stats.deaths++;

@@ -8,14 +8,15 @@ import {
   jobEquip, jobHunt, jobTend, jobRescue, jobBury, jobPray, jobRelax, jobWander, jobFirefight, jobFight, jobFlee, jobFeed, jobComfort,
 } from './jobs.js';
 import { an } from './text.js';
+import { carryOffCaptive, wardenTalk, prisoners } from './factions.js';
 import { gatheringCalls, jobAttend, isRestDay, hasCommandment, wantsToDesecrate, jobDesecrate } from './society.js';
 
 export function isHostileTo(a, b) {
   if (a.dead || b.dead || a.id === b.id) return false;
   if (a.faction === 'gone' || b.faction === 'gone') return false;
   if (a.mental?.type === 'berserk' || b.mental?.type === 'berserk') return true;
-  if (a.faction === 'raiders') return b.faction === 'colony' || b.faction === 'traders';
-  if (b.faction === 'raiders') return a.faction === 'colony' || a.faction === 'traders';
+  if (a.faction === 'raiders') return b.faction === 'colony' || b.faction === 'traders' || b.faction === 'allies';
+  if (b.faction === 'raiders') return a.faction === 'colony' || a.faction === 'traders' || a.faction === 'allies';
   if (a.kind === 'animal' && a.manhunter) return b.kind === 'human';
   if (b.kind === 'animal' && b.manhunter) return a.kind === 'human';
   return false;
@@ -27,7 +28,7 @@ export function nearestThreat(sim, p, r) {
     if (o.dead || o.downed || o.left) continue;
     const hostile = isHostileTo(p, o) || (o.kind === 'animal' && o.alarmedBy === p.id && SPECIES[o.species].retaliates);
     if (!hostile) continue;
-    if (o.faction === 'raiders' && o.retreating) continue;
+    if (o.faction === 'raiders' && o.retreating && sim.world.getPawn(o.kidnapping)?.carriedBy !== o.id) continue;
     const d = cheb(p.x, p.y, o.x, o.y);
     if (d < bd) {
       bd = d;
@@ -59,7 +60,8 @@ const WORK = [
   { key: 'chop', pri: 7, skill: 'construction', when: (s) => s.colony.wantWood || s.world.marks.size > 0, fn: jobChop },
   { key: 'mine', pri: 6, skill: 'mining', when: (s) => s.colony.wantStone || s.colony.wantIron, fn: (s, p) => jobMine(s, p, s.colony.wantIron && !s.colony.wantStone) },
   { key: 'craft', pri: 6, skill: 'crafting', when: (s) => !!s.colony.craftWant, fn: jobCraft },
-  { key: 'equip', pri: 6, skill: null, when: (s, p) => (!p.gear.tool && s.world.inventory.tools > 0) || (!p.gear.weapon && s.world.inventory.weapons > 0), fn: jobEquip },
+  { key: 'equip', pri: 6, skill: null, when: (s, p) => (!p.gear.tool && s.world.inventory.tools > 0) || (!p.gear.weapon && s.world.inventory.weapons > 0) || (!p.gear.bow && s.world.inventory.bows > 0 && p.skills.combat >= 3), fn: jobEquip },
+  { key: 'warden', pri: 7, skill: 'social', when: (s, p) => s.colony.prisoners > 0 && !p.child, fn: jobWarden },
   { key: 'forage', pri: 5, skill: 'farming', when: (s) => s.colony.wantFood, fn: jobForage },
   { key: 'haul', pri: 4, skill: null, when: (s) => s.world.items.size > 0, fn: jobHaul },
 ];
@@ -228,11 +230,17 @@ export function leaveMapJob(sim, p, label = 'Leaving') {
     },
     maxNodes: 20000,
   });
-  if (!r) return makeJob('leave', label, [{ k: 'act', fn: () => { p.left = true; } }]);
+  const go = () => {
+    carryOffCaptive(sim, p);
+    p.left = true;
+  };
+  if (!r) return makeJob('leave', label, [{ k: 'act', fn: go }]);
   return makeJob('leave', label, [
     { k: 'goto', tile: r.end },
-    { k: 'act', fn: () => { p.left = true; } },
-  ], { combat: true });
+    { k: 'act', fn: go },
+  ], { combat: true, onEnd: (s, _p, reason) => {
+    if (reason !== 'done') for (const o of s.world.pawns) if (o.carriedBy === p.id) o.carriedBy = null;
+  } });
 }
 
 // ------------------------------------------------------------------ animals
@@ -342,9 +350,31 @@ function fleeJob(sim, a, from, label) {
 export function chooseRaiderJob(sim, r) {
   const { world } = sim;
   if (r.downed) return null;
-  if (r.retreating || (r.carry && r.carry.stolen)) return leaveMapJob(sim, r, r.carry ? 'Escaping with loot' : 'Retreating');
-  const victim = nearestOf(sim, r, (o) => o.kind === 'human' && (o.faction === 'colony' || o.faction === 'traders') && !o.downed, 30);
-  if (victim) return makeJob('fight', `Attacking ${victim.first}`, [{ k: 'attack', target: victim.id, range: r.gear.weapon ? 2 : 1, timeout: 400 }], { combat: true });
+  if (r.retreating || (r.carry && r.carry.stolen)) {
+    // a retreating raider may drag off a fallen settler
+    const carrying = world.pawns.some((o) => o.carriedBy === r.id);
+    const captive = !carrying && !r.carry && r.hp > r.maxHp * 0.4 && sim.rng.chance(0.25) &&
+      nearestOf(sim, r, (o) => o.faction === 'colony' && o.kind === 'human' && o.downed && !o.carriedBy && !o.inBed && !world.isReserved('kidnap:' + o.id, r.id), 14);
+    if (captive) {
+      world.reserve('kidnap:' + captive.id, r.id);
+      sim.log(`${r.first} is dragging ${captive.first} away!`, 'bad', captive.id);
+      return makeJob('kidnap', `Carrying off ${captive.first}`, [
+        { k: 'gotoPawn', target: captive.id, range: 1 },
+        {
+          k: 'act',
+          fn: () => {
+            if (captive.dead || !captive.downed || captive.carriedBy) return false;
+            captive.carriedBy = r.id;
+            r.kidnapping = captive.id;
+            r.retreating = true;
+          },
+        },
+      ], { combat: true });
+    }
+    return leaveMapJob(sim, r, r.carry ? 'Escaping with loot' : carrying ? 'Escaping with a captive' : 'Retreating');
+  }
+  const victim = nearestOf(sim, r, (o) => o.kind === 'human' && (o.faction === 'colony' || o.faction === 'traders' || o.faction === 'allies') && !o.downed, 30);
+  if (victim) return makeJob('fight', `Attacking ${victim.first}`, [{ k: 'attack', target: victim.id, range: r.gear.bow ? 6 : r.gear.weapon ? 2 : 1, timeout: 400 }], { combat: true });
   const storage = nearestStorage(world, r);
   if (storage && sim.rng.chance(0.5)) {
     return makeJob('steal', 'Looting', [
@@ -402,6 +432,54 @@ export function chooseVisitorJob(sim, v) {
   const tile = randomNearbyTile(sim, c.x, c.y, 6);
   if (tile == null) return makeJob('idle', 'Waiting', [{ k: 'work', ticks: 60 }]);
   return makeJob('visit', 'Browsing the colony', [{ k: 'goto', tile }, { k: 'work', ticks: sim.rng.int(60, 200) }]);
+}
+
+// ------------------------------------------------------------------ allies and prisoners
+
+export function chooseAllyJob(sim, a) {
+  if (a.downed) return null;
+  const raidOn = sim.raids.some((r) => !r.over);
+  if (sim.tick > a.leaveAt || (!raidOn && sim.tick > a.leaveAt - 0.6 * 1440)) return leaveMapJob(sim, a, 'Heading home');
+  const foe = nearestOf(sim, a, (o) => (o.faction === 'raiders' && !o.downed && !o.retreating) || (o.kind === 'animal' && o.manhunter), 45);
+  if (foe) return jobFight(sim, a, foe);
+  const c = sim.world.center;
+  const tile = randomNearbyTile(sim, c.x, c.y, 8);
+  if (tile == null) return makeJob('idle', 'Keeping watch', [{ k: 'work', ticks: 60 }]);
+  return makeJob('patrol', 'Keeping watch', [{ k: 'goto', tile }, { k: 'work', ticks: sim.rng.int(60, 160) }]);
+}
+
+export function choosePrisonerJob(sim, p) {
+  if (p.downed) return null;
+  if (p.needs.food < 0.3) {
+    const j = jobEat(sim, p);
+    if (j) return j;
+  }
+  if (p.needs.rest < 0.2) return jobSleep(sim, p);
+  // held near the heart of the colony
+  const c = sim.world.center;
+  const tile = randomNearbyTile(sim, c.x + 2, c.y + 2, 3);
+  if (tile == null) return makeJob('idle', 'Held captive', [{ k: 'work', ticks: 90 }]);
+  return makeJob('captive', 'Held captive', [{ k: 'goto', tile }, { k: 'work', ticks: sim.rng.int(90, 240) }]);
+}
+
+/** A settler talks with a prisoner, wearing down their resistance. */
+export function jobWarden(sim, p) {
+  const { world } = sim;
+  const target = prisoners(sim).filter((o) => !o.downed && !world.isReserved('warden:' + o.id, p.id) && (o.lastWarden ?? -1e9) < sim.tick - 8 * 60)[0];
+  if (!target) return null;
+  world.reserve('warden:' + target.id, p.id);
+  return makeJob('warden', `Talking with ${target.first}`, [
+    { k: 'gotoPawn', target: target.id, range: 1 },
+    {
+      k: 'work', ticks: 90, skill: 'social',
+      done: () => {
+        if (!target.prisoner) return;
+        target.lastWarden = sim.tick;
+        sim.effects.push({ type: 'bubble', icon: '…', x: p.x, y: p.y, t: 0, life: 60, color: '#ffd8a0' });
+        wardenTalk(sim, p, target);
+      },
+    },
+  ]);
 }
 
 export { RUNNING };

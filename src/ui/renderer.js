@@ -397,6 +397,39 @@ export class Renderer {
           g.fillRect(X + Wd / 2 - 1.5, Y - 4, 3, 12);
           break;
         }
+        case 'barricade': {
+          g.fillStyle = 'rgba(0,0,0,0.3)';
+          g.fillRect(X + 2, Y + 9, 13, 5);
+          g.strokeStyle = '#8a6838';
+          g.lineWidth = 2;
+          for (let k = 0; k < 3; k++) {
+            g.beginPath();
+            g.moveTo(X + 3 + k * 5, Y + 13);
+            g.lineTo(X + 1 + k * 5, Y + 2);
+            g.stroke();
+          }
+          g.fillStyle = '#5a4022';
+          g.fillRect(X + 1, Y + 9, 14, 2);
+          g.lineWidth = 1;
+          break;
+        }
+        case 'watchtower': {
+          g.fillStyle = 'rgba(0,0,0,0.35)';
+          g.fillRect(X + 4, Y + 6, Wd - 2, Ht - 2);
+          g.fillStyle = '#5a4428';
+          for (const [px, py] of [[2, 4], [Wd - 5, 4], [2, Ht - 4], [Wd - 5, Ht - 4]]) g.fillRect(X + px, Y + py, 3, 4);
+          g.fillStyle = d.color;
+          g.fillRect(X + 1, Y - 6, Wd - 2, Ht - 4);
+          g.fillStyle = d.roof;
+          g.beginPath();
+          g.moveTo(X - 1, Y - 4);
+          g.lineTo(X + Wd / 2, Y - 13);
+          g.lineTo(X + Wd + 1, Y - 4);
+          g.fill();
+          g.fillStyle = '#2a2018';
+          g.fillRect(X + 5, Y + 1, Wd - 10, 3);
+          break;
+        }
         default: {
           // generic house: walls with a pitched roof seen from above
           g.fillStyle = 'rgba(0,0,0,0.3)';
@@ -505,7 +538,7 @@ export class Renderer {
     g.font = '5px sans-serif';
     for (const { p, x, y } of labels) {
       const name = p.first;
-      const col = p.faction === 'raiders' ? '#ff8a80' : p.faction === 'traders' ? '#9fd8ff' : p.mental ? '#ffb060' : '#f4ecd8';
+      const col = p.faction === 'raiders' ? '#ff8a80' : p.faction === 'traders' ? '#9fd8ff' : p.faction === 'allies' ? '#a0c8ff' : p.faction === 'prisoner' ? '#ffc890' : p.faction === 'released' ? '#c0b8a8' : p.mental ? '#ffb060' : '#f4ecd8';
       g.fillStyle = 'rgba(0,0,0,0.55)';
       const w = g.measureText(name).width + 3;
       g.fillRect(x - w / 2, y + 8, w, 6);
@@ -520,6 +553,8 @@ export class Renderer {
     let shirt = SHIRT[(h >> 3) % SHIRT.length];
     if (p.faction === 'raiders') shirt = '#7a2020';
     if (p.faction === 'traders') shirt = '#2f6a8a';
+    if (p.faction === 'allies') shirt = this.sim.factions?.list.find((f) => f.id === p.allyOf)?.color ?? '#3a5a9a';
+    if (p.faction === 'prisoner' || p.faction === 'released') shirt = '#c08040';
     const hair = HAIR[(h >> 6) % HAIR.length];
     const s = p.child ? 0.7 : 1;
     g.fillStyle = 'rgba(0,0,0,0.3)';
@@ -561,6 +596,17 @@ export class Renderer {
       g.moveTo(x + 4, y + 4);
       g.lineTo(x + 6, y - 6);
       g.stroke();
+    }
+    if (p.gear?.bow && !p.child) {
+      g.strokeStyle = '#b08850';
+      g.lineWidth = 0.9;
+      g.beginPath();
+      g.arc(x - 4, y, 4, -Math.PI / 2.2, Math.PI / 2.2);
+      g.stroke();
+    }
+    if (p.faction === 'prisoner') {
+      g.fillStyle = '#d0d0d8';
+      g.fillRect(x - 2, y + 2 + bob, 4, 1.2);
     }
     if (p.carry) {
       g.fillStyle = ITEMS[p.carry.type]?.color ?? '#aaa';
@@ -738,6 +784,18 @@ export class Renderer {
           g.beginPath();
           g.arc(X, Y - 2, 3 + 3 * k, 0, Math.PI * 2);
           g.fill();
+          break;
+        }
+        case 'arrow': {
+          const tx = e.tx * TILE + TILE / 2, ty = e.ty * TILE + TILE / 2;
+          const ax = X + (tx - X) * Math.min(1, k * 1.6), ay = Y + (ty - Y) * Math.min(1, k * 1.6) - Math.sin(Math.min(1, k * 1.6) * Math.PI) * 6;
+          const ang = Math.atan2(ty - Y, tx - X);
+          g.strokeStyle = `rgba(240,225,190,${1 - k * 0.6})`;
+          g.lineWidth = 0.9;
+          g.beginPath();
+          g.moveTo(ax - Math.cos(ang) * 4, ay - Math.sin(ang) * 4);
+          g.lineTo(ax, ay);
+          g.stroke();
           break;
         }
         case 'shot':

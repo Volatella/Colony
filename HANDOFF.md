@@ -83,7 +83,8 @@ Visual-only events go in `sim.effects`; narrative goes through `sim.log(text, ki
 | 11 | Seas & rivers: boats, fishing grounds, river trade, a coastal biome, storms at sea | ✅ Done |
 | 12 | Modding & sharing: data-driven definitions, a scenario editor, seed and world sharing | ✅ Done |
 | 13 | Late game: wonders, a council of houses, festivals and holy days, the colony's myths | ✅ Done |
-| 14 | A rival god: a second Director with its own followers, contested faith and miracles | ⏳ Next |
+| 14 | A rival god: a second Director with its own followers, contested faith and miracles | ✅ Done |
+| 15 | Migration & the map editor: nomad bands, a hand-drawn world, wolves that remember | ⏳ Next |
 
 ### Phase 3 summary (`src/sim/society.js`)
 
@@ -685,6 +686,87 @@ Visual-only events go in `sim.effects`; narrative goes through `sim.log(text, ki
   reshuffle every game's random stream, so it waits for a phase that accepts a balance change.
   Long games run at about 5–7 s per in-game year headless.
 
+### Phase 14 summary (`src/sim/rival.js`)
+
+- **Nothing stirs until it comes.** `sim.rival` is `null` until a rival arrives, and every hook
+  is guarded by `if (sim.rival)`. The storyteller's `rival` incident has `minDay: 40`. Its weight
+  is 0.15 when there is no rival, at least 4 settlers, and `options.rival !== false`. Fingerprints of 15 games
+  after 12 days match main exactly, and the 40-day soak is unchanged.
+- **The rival** (`arrive(sim, temper?)`):
+  - Its name and temper come from a hash of the seed and day, not from `sim.rng`.
+  - It has three tempers. Jealous: drought, blight, discord, eclipse, plague. Seductive: manna,
+    bless, aurora, cupid, harvest. Wrathful: lightning, storm, wolves, cold snap, heat wave,
+    squall.
+  - Lightning, wolves and plague wait for year 2, and the weather acts keep to their seasons.
+  - It starts with 30 Favor (max 100). Each hour it gains 0.08, plus 0.12 per follower, plus
+    0.12 if its shrine stands. With no followers it loses 0.05 an hour, after a 20-day grace.
+  - It acts every 3–5 days if it can pay 80% of the power's cost. Acts go through `usePower(…,
+    free)` with `sim.rivalActing` set. `witness()` then sends faith and fear to `rivalFaith`
+    (`rivalWitness`) and gives the rivalGift or rivalWrath thought. If no one witnessed an act,
+    everyone hears of it at half strength.
+  - The Director is never credited: there is no `recordPower` and no domain XP.
+- **Answering** (`answerRival`, `ANSWERS`):
+  - Most acts can be answered within 1.5 hours. Drought → rain, storm or cold snap → clear
+    skies, squall → Calm the Waters, plague or lightning → mend, gifts → aurora, and so on.
+  - It costs half the power's price (`answerCost`). Everyone loses 8 `rivalFaith` (followers
+    5), non-followers gain +4 faith, the rival loses 10 Favor, and the act becomes a triumph
+    myth.
+- **Followers**: the existing cult becomes the rival's. `cultName` is its name, including when
+  `foundCult` fires during a rival's stay; the `rng.pick` still happens, so the stream is
+  unchanged.
+  - Each day `rivalFaith` drifts: +0.6 (seductive 1.2), +1 if faith < 25, −1.2 for the devout.
+  - A settler converts when `rivalFaith` > 40 and is above their faith. They renounce when
+    faith is more than 10 above `rivalFaith`, or above 50 (the old cult rule).
+- **Its shrine** (`rivalshrine`, "Dark Shrine", 20 stone):
+  - Two or more followers begin one with `findSpot`.
+  - The Director can **strike** it (25 Favor, from Goals or the building inspector). The
+    council can **ban** it: a new `banShrine` proposal of weight 3, from a non-follower, when one
+    stands. Elders vote by allegiance: a follower −8; anyone else 1 + (faith − rivalFaith)/12.
+  - A struck shrine can't be rebuilt for 20 days, a banned one for 30.
+- **Departure**: the rival leaves after 10 days with no followers, no shrine and Favor under 10
+  (and at least 20 days after it came). Its leaving clears `rivalFaith`, frees `cultName`, and
+  becomes a triumph myth ("The Going of …").
+- **Lore**:
+  - Rival acts of cost ≥ 15 become `rival` myths (one per 10 days). When told, they add +4
+    `rivalFaith`.
+  - Triumph myths add +4 faith and −5 `rivalFaith`, and a temple dedicated to one worships
+    ×1.3 (instead of ×1.15). Rival myths can't be dedicated.
+  - `directorView` gains `forsaken` (followers) and `torn` (both faiths over 30 and within 20
+    of each other).
+- **Two Gods scenario** (`twogods`): the rival is there at the start and two adult founders follow
+  it. It is won when the rival departs, and lost when it holds a majority of adults for a full
+  year (`majoritySince`) or the colony dies.
+  - A new achievement, **No Other Gods**, brings the total to 29.
+  - The history export gains a section, "The Other God".
+- **UI**:
+  - The arrival, and every answerable act, gets a rival-coloured event card. An act's card has
+    **Answer with …** and the deadline.
+  - The Goals tab has a rival panel: temper, Favor, followers, shrine, acts answered, the answer
+    button and Strike.
+  - Inspector lines show "Follows / Hears ⟨name⟩ (rivalFaith)", the shrine's Strike button, and
+    ☾/☀ icons on rival and triumph tales.
+  - The chronicle's Divine filter includes rival entries.
+- **Tests**: `tests/rival.test.js` has 7 tests, 101 in all.
+  - No rival comes in year 1.
+  - The storyteller sends one in year 2.
+  - Converts, the shrine, and coming back.
+  - Answering, and the window closing.
+  - The council ban.
+  - Two Gods won and lost.
+  - Saves.
+- **Smoke**: summons a wrathful rival, answers its storm from the card, and checks the Goals
+  panel.
+- **Balance** (160 days, Balanced Fate, seeds 1–6, before the weight was halved):
+  - A rival came between days 60 and 97 in every game.
+  - Three of the six starved and left on their own. The others kept 1–6 followers and a shrine
+    that the councils banned several times.
+  - In Two Gods with no Director input, colonies grow normally (15–22 settlers at day 80). The
+    two founders' faith is usually won back by spring of the second year, but the shrine
+    stands until it is struck or banned.
+- **Not done** (from the plan): neighbouring factions following either god, and a council
+  proposal to *honour* the rival's shrine. Followers do not desecrate any differently than
+  before, and anyone may help build the dark shrine.
+
 ### Known issues / balance notes
 
 - Cold snaps are mostly solved by hearths and parkas. A colony that loses its hunters before
@@ -710,52 +792,51 @@ Visual-only events go in `sim.effects`; narrative goes through `sim.log(text, ki
   mood. Watch this in long games.
 - Tales are told at midnight, because `dailyLore` runs in the daily tick; the text says "around
   the fire" all the same.
+- A struck or banned rival shrine is begun again 20–30 days later if two followers remain.
+  Watch that this doesn't become a chore in long games.
+- While the rival acts (`sim.rivalActing`), `log()` rewrites "the Director" to its name and
+  `divine` to `rival`, so the powers' own lines credit it. Lines that never name the Director
+  (e.g. "A thunderstorm rolls in") read neutrally.
 - Mods change module-level tables, so only one rule set exists at a time. The menu previews
   other mods by applying them and then restoring the running game's (`choicesWith`,
   `restoreSimRules`). Never run two differently-modded simulations side by side in one page or
   test.
 
-## Next phase: 14 — A rival god
+## Next phase: 15 — Migration & the map editor
 
-The Director has had the world to itself. Phase 14 adds a second, unseen power with its own
-will, one the player must contend with rather than control. Mind the RNG notes (Phases 11–13):
-the rival should not stir before it arrives, and an unmodded game without it should match main.
+The colony now has a full arc (founding, ages, late game, a rival). Phase 15 widens the world
+around it. Keep the RNG discipline: new systems gated to year 2+ (or to the editor), and an
+unmodded game should still match main for its first 12 days.
 
-- **The Rival** (new `src/sim/rival.js`, `sim.rival`):
-  - Another god, with a name, a temperament (jealous, seductive or wrathful) and its own Favor,
-    earned from its followers.
-  - It arrives with a storyteller event in year 2+, or at once in a new scenario, "Two Gods".
-  - It never targets the player directly. It acts on the world with a small set of the existing
-    powers (`usePower` with a `rival` flag, so myths, deeds and the chronicle credit it).
-- **Followers and faith**:
-  - Each settler gains `rivalFaith` beside `faith`. The rival wins converts through its miracles,
-    seductive dreams, and the existing cult (`society.js` cultists become *its* followers, so
-    `cultName` is its name).
-  - Converts pray at their own shrine, which the colony may build or tear down.
-  - Neighbouring factions can belong to either god, which colours diplomacy and raids.
-- **Contested miracles**:
-  - A rival act can be *answered*: within an hour, a counter-power at a discount (rain against
-    its drought, Calm the Waters against its squall). Settlers who witness the answer gain faith
-    in the winner.
-  - Myths record both gods, and `directorView` gains a "torn" view.
-- **The council takes sides**: proposals to ban or honour the rival's shrine, and elders vote by
-  which god they follow. A temple dedicated to a myth of triumph over the rival counts double.
-- **Win and loss**: the Two Gods scenario is won when the rival's followers fall to zero and its
-  last shrine is gone, and lost if it holds a majority for a full year. In free play the rival
-  may depart once it is starved of faith, which becomes a myth of its own.
-- **UI**: a rival panel in the Goals tab (name, temperament, Favor, followers), rival acts
-  marked in the chronicle with their own colour, the answer prompt as an event card with a
-  timer, and settler inspector lines for both faiths.
+- **Nomad bands** (new `src/sim/nomads.js`):
+  - From year 2, bands of 3–6 travellers cross the map with the seasons, camp near water for a
+    few days and move on.
+  - They trade, and they may ask to join if the colony is fed and their faith is welcome. Faith
+    can be the Director's or the rival's: a band can carry `rivalFaith` with it.
+  - A feast in their honour, a council vote, or a miracle can win them over. A slight can turn
+    them hostile.
+  - Draw them with tents. They leave camp ashes that fertilise the ground.
+- **Map editor** (a new menu tab, built on the Phase 12 mod and world-code system):
+  - Paint terrain (grass, forest, water, rock, sand, marsh), place ruins and starting herds,
+    and set the colony's start.
+  - Save the map as a mod (`maps` table) or a world code. `generateWorld` takes a map when one
+    is given.
+  - Validate it: the start must be reachable, and there must be some water and wood.
+- **Wolves that remember**: a per-wolf memory of unreachable grazing and hunting targets (the
+  long-standing pathfinding cost). This changes the RNG stream, so it is the one deliberate
+  balance change. Re-measure all five lands over 40 seeds before and after, and record the new
+  fingerprints in place of main's.
+- **Faction faith**: each neighbouring faction leans to the Director or the rival
+  (`f.god`). It shifts with the colony's own allegiance and colours diplomacy (−/+ attitude)
+  and raid frequency. This was left over from Phase 14.
 - **Tests**:
-  - The rival arrives only when due.
-  - It wins a convert.
-  - An answered miracle shifts faith.
-  - The council votes on its shrine.
-  - The Two Gods scenario is won and lost.
-  - Saves keep the rival.
-  - A game without the rival matches main.
-- **Check**: run `npm test`, soak and smoke. Measure balance over 40 seeds with and without
-  the rival.
+  - A band arrives only in year 2 and leaves.
+  - A band joins after a feast.
+  - An editor map validates, saves, loads and plays.
+  - Wolves skip remembered targets.
+  - A faction's god changes its attitude.
+- **Check**: run `npm test`, soak and smoke, and measure balance over 40 seeds with the wolf
+  change.
 
 ## Later phases (outline)
 
@@ -768,5 +849,6 @@ the rival should not stir before it arrives, and an unmodded game without it sho
 11. **Seas & rivers** — done.
 12. **Modding & sharing** — done.
 13. **Late game** — done.
-14. **A rival god** — see above.
-15. **Ideas** — seasons of migration (nomad bands joining), a map editor built on the mod system, a per-wolf memory of unreachable grazing ground (a balance change).
+14. **A rival god** — done.
+15. **Migration & the map editor** — see above.
+16. **Ideas** — trade routes between daughter villages, a second continent reached by sea, weather fronts that move across the map.

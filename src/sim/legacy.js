@@ -340,6 +340,12 @@ export function historyText(sim) {
     for (const d of C.decisions.slice(-12)) out.push(`  ${sim.dateString(d.tick).replace(/ ·.*$/, '')}: House ${d.house} proposed ${d.text}. ${d.passed ? 'Carried' : 'Rejected'}, ${d.tally}.`);
     for (const f of C.feuds) out.push(`  House ${f.a} and House ${f.b} are at feud.`);
   }
+  const R = sim.rival;
+  if (R) {
+    out.push('', 'THE OTHER GOD');
+    out.push(`  ${R.name[0].toUpperCase() + R.name.slice(1)}, a ${R.temper} god, came in ${sim.dateString(R.arrived).replace(/ ·.*$/, '')}. It acted ${R.acts} time${R.acts === 1 ? '' : 's'}; the Director answered ${R.answered}. At its height ${R.peak} followed it.`);
+    if (R.departed) out.push(`  Starved of worship, it left in ${sim.dateString(R.departed).replace(/ ·.*$/, '')}.`);
+  }
   const myths = (sim.lore?.myths ?? []).filter((m) => m.tellings > 0);
   if (myths.length) {
     out.push('', 'TALES OF THE DIRECTOR');

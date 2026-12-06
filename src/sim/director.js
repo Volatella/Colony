@@ -121,6 +121,9 @@ export const SCENARIOS = {
   exodus: {
     name: 'Exodus', icon: '❄', desc: 'The settlers flee to the frozen north. Keep someone alive through three tundra winters.', biome: 'tundra',
   },
+  twogods: {
+    name: 'Two Gods', icon: '☯', desc: 'Another god walks this land, and two of the settlers already listen to it. Starve it of worship until it leaves. If it holds most of the colony for a year, you have lost them.', rival: true,
+  },
 };
 
 export function makeGoal(scenario) {
@@ -152,6 +155,17 @@ export function goalProgress(sim) {
       return [
         { label: 'Winters survived', value: winters, target: 3 },
         { label: 'Settlers', value: pop, target: 1 },
+      ];
+    }
+    case 'twogods': {
+      const R = sim.rival;
+      const adults = sim.world.colonists().filter((p) => !p.child).length;
+      const n = R && !R.departed ? sim.world.colonists().filter((p) => p.cultist).length : 0;
+      const held = R?.majoritySince != null ? Math.floor((sim.tick - R.majoritySince) / TICKS_PER_DAY) : 0;
+      return [
+        { label: 'Its followers', value: n, target: 0, invert: true, text: `${n} of ${adults}` },
+        { label: 'Its strength', value: Math.round(R && !R.departed ? R.favor : 0), target: 0, invert: true, text: R?.departed ? 'Gone' : `${Math.round(R?.favor ?? 0)} Favor` },
+        { label: 'Days it has held the colony', value: held, target: 0, invert: true, text: held ? `${held} of ${DAYS_PER_YEAR}` : 'None' },
       ];
     }
     default:
@@ -232,6 +246,13 @@ export function checkGoal(sim) {
       if (extinct) decide(sim, 'lost', 'the north has claimed them all.');
       else if (sim.day >= 3 * DAYS_PER_YEAR) decide(sim, 'won', `three winters have come and gone, and ${sim.colonyName} still stands in the frozen north.`);
       break;
+    case 'twogods': {
+      const R = sim.rival;
+      if (R?.departed && pop > 0) decide(sim, 'won', `${R.name} has left ${sim.colonyName}. There is one god here now.`);
+      else if (R?.majoritySince != null && sim.tick - R.majoritySince >= DAYS_PER_YEAR * TICKS_PER_DAY) decide(sim, 'lost', `for a full year most of ${sim.colonyName} has knelt to ${R.name}. They are its people now.`);
+      else if (extinct) decide(sim, 'lost', `the last of ${sim.colonyName} is gone, and neither god has a people.`);
+      break;
+    }
     default: {
       const sc = SCENARIOS[g.id];
       if (!sc?.goals) break;
@@ -263,6 +284,7 @@ export const ACHIEVEMENTS = [
   { id: 'wrathful', name: 'The Wrathful One', icon: '☄', desc: 'Spend 500 Favor on wrath.', check: (s) => s.director.wrath >= 500 },
   { id: 'shepherd', name: 'The Gentle Hand', icon: '♥', desc: 'Spend 300 Favor on miracles without a single act of wrath.', check: (s) => s.director.grace >= 300 && s.director.wrath === 0 },
   { id: 'ashes', name: 'Ashes', icon: '✝', desc: 'A colony dies out.', check: (s) => s.world.colonists().length === 0 && s.day > 0 },
+  { id: 'onegod', name: 'No Other Gods', icon: '☯', desc: 'A rival god is starved of worship and leaves.', check: (s) => !!s.rival?.departed },
   { id: 'victory', name: 'Fulfilled', icon: '♛', desc: 'Win any scenario.', check: (s) => s.goal?.status === 'won' },
   { id: 'dynasty', name: 'Dynasty', icon: '♜', desc: 'A family lives through three generations in one colony.', check: (s) => Object.values(s.legacy?.people ?? {}).some((r) => r.gen >= 3) },
   { id: 'heirloom', name: 'Handed Down', icon: '⚱', desc: 'An heirloom passes to a new hand.', check: (s) => (s.legacy?.heirlooms ?? []).length > 0 },

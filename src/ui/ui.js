@@ -13,7 +13,8 @@ import { HELP_HTML } from './tutorial.js';
 import {
   enabledMods, choicesWith, modsBody, bindMods, scenariosBody, bindScenarios, optionsFromCode, exportSave, importSave, encodeWorld, sameMods,
 } from './menus.js';
-import { lateColonyHtml, pawnLoreHtml, templeHtml, epilogueHtml } from './lateui.js';
+import { lateColonyHtml, pawnLoreHtml, templeHtml, epilogueHtml, rivalHtml, rivalShrineHtml } from './lateui.js';
+import { answerRival, strikeShrine, answerCost, TEMPERS } from '../sim/rival.js';
 import { swayCouncil } from '../sim/council.js';
 import { inspireWonder } from '../sim/wonders.js';
 import { dedicateTemple } from '../sim/lore.js';
@@ -92,6 +93,13 @@ export class UI {
             : dedicateTemple(this.sim, +el.dataset.building, +el.dataset.myth);
         if (err) this.flashHint(err);
         this.lastInspect = '';
+        this.update(true);
+      } else if (a === 'answer-rival' || a === 'strike-shrine') {
+        const err = a === 'answer-rival' ? answerRival(this.sim) : strikeShrine(this.sim);
+        if (err) this.flashHint(err);
+        if (a === 'answer-rival' && !err) this.closeCard();
+        this.lastInspect = '';
+        this._goalsKey = '';
         this.update(true);
       } else if (a === 'epilogue') this.showEpilogue();
       else if (a === 'epilogue-close') {
@@ -511,6 +519,7 @@ export class UI {
       html += `<h4>Beds: ${d.beds}</h4>` + sleepers.map((p) => `<div class="list-row" data-action="select-pawn" data-pawn="${p.id}">${esc(p.name)}</div>`).join('');
     }
     html += templeHtml(sim, b);
+    html += rivalShrineHtml(sim, b);
     return html;
   }
 
@@ -563,7 +572,7 @@ export class UI {
     const sim = this.sim;
     const d = sim.director;
     const key = JSON.stringify([sim.goal, d.domains, d.milestones, Math.round(avgFaith(sim)), sim.world.colonists().length, sim.day, (this.achieved ?? []).length,
-      sim.world.buildingsOf('temple', false).length, sim.world.buildingsOf('greattemple', false).length, d.unlimited, !!sim.lore?.epilogue]);
+      sim.world.buildingsOf('temple', false).length, sim.world.buildingsOf('greattemple', false).length, d.unlimited, !!sim.lore?.epilogue, sim.rival && [Math.round(sim.rival.favor), sim.rival.answer?.until, sim.rival.departed, Math.floor(sim.tick / 60), Math.floor(d.favor)]]);
     if (key === this._goalsKey) return;
     this._goalsKey = key;
     const sc = SCENARIOS[sim.goal?.id] ?? SCENARIOS.sandbox;
@@ -576,6 +585,7 @@ export class UI {
       html += frac == null ? `<div class="grid2 small"><div>${esc(g.label)}</div><div>${esc(g.text ?? String(g.value))}</div></div>`
         : this.meter(esc(g.label), frac, frac >= 1 ? '#8fd49a' : '#c8a8ff', g.text ?? `${g.value}/${g.target}`);
     }
+    html += rivalHtml(sim);
     // domains
     html += '<h4>Divine domains</h4>';
     if (d.unlimited) html += '<div class="small muted">Unlimited power: every domain is open to you.</div>';
@@ -831,7 +841,7 @@ export class UI {
   renderChronicle(force) {
     const sim = this.sim;
     const f = this.logFilter;
-    const match = (e) => f === 'all' || (f === 'divine' && e.kind === 'divine') || (f === 'life' && (e.kind === 'birth' || e.kind === 'death')) ||
+    const match = (e) => f === 'all' || (f === 'divine' && (e.kind === 'divine' || e.kind === 'rival')) || (f === 'life' && (e.kind === 'birth' || e.kind === 'death')) ||
       (f === 'danger' && (e.kind === 'bad' || e.kind === 'death'));
     const entries = sim.chronicle.filter(match);
     const key = entries.length + ':' + f + ':' + (entries[entries.length - 1]?.tick ?? 0) + ':' + sim.day;
@@ -930,6 +940,7 @@ export class UI {
   // ------------------------------------------------------------ event cards
   maybeCard(e) {
     if (!this.settings.eventCards || e.kind === 'divine' || e.kind === 'info') return;
+    if (e.kind === 'rival') return this.rivalCard(e);
     const major = e.kind === 'death' || e.kind === 'birth' || /^Raiders!|married|has fallen|warband|stalking|wandered in|plague|caravan|tribute|alliance|carried off|Horns on the road|is now hostile|waters rise|tornado touches|mountain splits|locust swarm|plague rats|has come, and it is hungry|awakens|ancient relic|has been slain|^Victory|^Defeat|^Faith milestone|dominion over/i.test(e.text);
     if (!major || $('#modal').hidden === false) return;
     const title = e.kind === 'death' ? 'A death in the colony' : e.kind === 'birth' ? 'A new life' : /^Raiders!/.test(e.text) ? 'Raid!' :
@@ -944,6 +955,26 @@ export class UI {
     card.className = e.kind;
     card.innerHTML = `<h3>${esc(title)}</h3><div class="small muted">${esc(e.date)}</div><div class="lines"><div>${esc(e.text)}</div></div>
       <div class="btns">${e.ref ? `<button data-action="card-go" data-pawn="${e.ref}">Look</button>` : ''}<button data-action="card-close">Continue</button></div>`;
+    card.hidden = false;
+    if (this.settings.pauseOnEvents && this.game.speed > 0) {
+      this.resumeSpeed = this.game.speed;
+      this.game.setSpeed(0);
+    }
+  }
+
+  /** The rival's arrival and its answerable acts get a card of their own. */
+  rivalCard(e) {
+    const R = this.sim.rival;
+    const arrival = /Another power stirs/.test(e.text);
+    const answerable = R?.answer && /worked its will/.test(e.text);
+    if (!arrival && !answerable) return;
+    if ($('#modal').hidden === false) return;
+    const card = $('#event-card');
+    card.className = 'rival';
+    const cost = answerable ? answerCost(this.sim) : 0;
+    card.innerHTML = `<h3>${arrival ? '☾ A rival god' : '☾ The other god acts'}</h3><div class="small muted">${esc(e.date)}</div><div class="lines"><div>${esc(e.text)}</div>
+      ${answerable ? `<div class="small rival-timer" data-until="${R.answer.until}">You have until ${esc(this.sim.dateString(R.answer.until).split('· ')[1])} to answer.</div>` : `<div class="small muted">${esc(TEMPERS[R.temper].desc)}</div>`}</div>
+      <div class="btns">${answerable ? `<button class="go" data-action="answer-rival">Answer with ${esc(POWER_BY_ID[R.answer.power].name)} <span class="muted">${cost}</span></button>` : ''}<button data-action="card-close">${answerable ? 'Let it pass' : 'Continue'}</button></div>`;
     card.hidden = false;
     if (this.settings.pauseOnEvents && this.game.speed > 0) {
       this.resumeSpeed = this.game.speed;

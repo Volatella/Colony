@@ -154,6 +154,8 @@ export function mythById(sim, id) {
 
 /** How a settler sees the Director, from the myths they believe and their own faith and fear. */
 export function directorView(p) {
+  if (p.cultist) return 'forsaken';
+  if ((p.rivalFaith ?? 0) > 30 && p.faith > 30 && Math.abs(p.faith - p.rivalFaith) < 20) return 'torn';
   if (hasTrait(p, 'skeptic') && p.faith < 30) return 'doubting';
   const b = p.myths ?? [];
   if (!b.length) return p.faith < 15 ? 'doubting' : p.fear > p.faith ? 'fearful' : 'trusting';
@@ -182,6 +184,17 @@ function tellTale(sim) {
       if (myth.kind === 'wrath') p.mythWrath = (p.mythWrath ?? 0) + 1;
       myth.believers++;
     }
+    if (myth.kind === 'rival') {
+      // a tale of the other god draws listeners to it
+      if (!hasTrait(p, 'devout')) p.rivalFaith = Math.min(100, (p.rivalFaith ?? 0) + 4);
+      continue;
+    }
+    if (myth.kind === 'triumph') {
+      p.rivalFaith = Math.max(0, (p.rivalFaith ?? 0) - 5);
+      if (!p.cultist) p.faith = Math.min(100, p.faith + 4);
+      addThought(sim, p, 'heardMyth');
+      continue;
+    }
     if (p.cultist) continue;
     if (myth.kind === 'wrath') {
       p.fear = Math.min(100, p.fear + 5);
@@ -200,7 +213,7 @@ export function dedicateTemple(sim, buildingId, mythId) {
   if (!b || !b.built || !BUILDINGS[b.type].worship) return 'Only a finished place of worship can be dedicated.';
   if (b.type === 'shrine') return 'A shrine is too humble; dedicate a temple.';
   const myth = mythById(sim, mythId);
-  if (!myth || myth.kind === 'hero') return 'Choose a tale of the Director.';
+  if (!myth || myth.kind === 'hero' || myth.kind === 'rival') return 'Choose a tale of the Director.';
   if (b.myth === mythId) return 'It is already dedicated to that tale.';
   const cost = sim.director.unlimited ? 0 : DEDICATE_COST;
   if (sim.director.favor < cost) return 'Not enough Favor';

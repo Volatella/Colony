@@ -13,6 +13,7 @@ import { spawnBeast, raiseRuin } from './wilds.js';
 import { lockReason, gainDomain } from './director.js';
 import { startExodus, generationTitle } from './legacy.js';
 import { startSquall, spawnLeviathan, MAX_FISH } from './seas.js';
+import { rivalWitness } from './rival.js';
 
 export const CATEGORIES = [
   { id: 'grace', name: 'Grace', desc: 'Gifts and mercies' },
@@ -23,8 +24,14 @@ export const CATEGORIES = [
 
 /** Settlers who see (or hear of) a divine act react to it. */
 export function witness(sim, x, y, radius, kind, strength = 1) {
+  if (sim.rivalActing) sim.rivalWitnessed = true;
   for (const p of sim.world.colonists()) {
     if (radius !== Infinity && cheb(p.x, p.y, x, y) > radius) continue;
+    if (sim.rivalActing) {
+      // the deed is not the Director's: those who see it turn toward the other god
+      rivalWitness(sim, p, kind, strength);
+      continue;
+    }
     const fm = traitVal(p, 'faith', 1);
     if (kind === 'miracle') {
       p.faith = Math.min(100, p.faith + 4 * strength * fm);

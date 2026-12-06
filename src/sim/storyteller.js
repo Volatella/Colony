@@ -4,6 +4,7 @@ import { usePower } from './powers.js';
 import { setWeather, addCondition } from './environment.js';
 import { biomeOf } from './catastrophes.js';
 import { startSquall } from './seas.js';
+import { arrive } from './rival.js';
 import { SPECIES } from './defs.js';
 
 export const STORYTELLERS = {
@@ -42,6 +43,7 @@ const INCIDENTS = [
   { id: 'eclipse', good: false, cd: 15, minDay: 8, weight: () => 0.2 },
   { id: 'squall', good: false, cd: 10, minDay: 6, weight: (s) => ((s.seas?.deep ?? 0) > 300 && (biomeOf(s).sea || s.seas.boats.length) ? (s.season === 2 ? 0.7 : 0.35) * (biomeOf(s).squall ?? 0.3) * (s.seas.boats.length ? 1.5 : 1) : 0) },
   { id: 'leviathan', good: false, major: true, cd: 40, minDay: 30, weight: (s) => (biomeOf(s).sea && s.seas?.boats.length && !s.world.pawns.some((a) => !a.dead && !a.left && SPECIES[a.species]?.mythic) ? 0.18 : 0) },
+  { id: 'rival', good: false, major: true, cd: 40, minDay: 40, weight: (s) => (!s.rival && s.options.rival !== false && s.colony.pop >= 4 ? 0.15 : 0) },
   { id: 'storm', good: false, cd: 3, weight: (s) => (s.season === 1 ? 0.8 : 0.3) },
 ];
 
@@ -95,6 +97,9 @@ function fire(sim, inc) {
       return;
     case 'squall':
       startSquall(sim);
+      return;
+    case 'rival':
+      arrive(sim);
       return;
     case 'fertile':
       addCondition(sim, 'fertile', 48);

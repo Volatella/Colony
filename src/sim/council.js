@@ -8,6 +8,7 @@ import { addThought, hasTrait, opinion, changeOpinion } from './pawn.js';
 import { COMMANDMENTS, hasCommandment } from './society.js';
 import { statusOf, changeAttitude } from './factions.js';
 import { WONDERS, wonderOptions, wondersUnlocked, lateGame } from './wonders.js';
+import { rivalShrine, banShrine } from './rival.js';
 
 export const SWAY_COST = 15;
 const PROPOSE_DAY = 2;
@@ -73,6 +74,8 @@ function draft(sim, proposer) {
     const open = wonderOptions(sim).filter((w) => !world.buildingsOf(w, false).length);
     if (open.length) options.push({ kind: 'wonder', wonder: open[(proposer.id + sim.season) % open.length], weight: 2 });
   }
+  // the shrine of another god
+  if (sim.rival && !sim.rival.departed && !proposer.cultist && rivalShrine(sim)) options.push({ kind: 'banShrine', weight: 3 });
   // too many mouths: some should go
   if (pop >= 24) options.push({ kind: 'exodus', weight: pop >= 28 ? 4 : 2 });
   // and if nothing presses, a festival
@@ -89,6 +92,7 @@ export function describe(sim, prop) {
     case 'wonder': return `that the colony raise a ${BUILDINGS[prop.wonder].name}`;
     case 'exodus': return 'that some families leave to found a new village';
     case 'festival': return 'that a festival be held this season';
+    case 'banShrine': return `that the shrine of ${sim.rival?.name ?? 'the other god'} be torn down`;
     default: return prop.kind;
   }
 }
@@ -103,6 +107,8 @@ function leaning(sim, e, prop, proposer) {
     case 'wonder': s = 1 + (hasTrait(e, 'industrious') ? 2 : 0) - (hasTrait(e, 'lazy') ? 3 : 0); break;
     case 'exodus': s = (sim.world.colonists().length - 22) / 3 - 1; break;
     case 'festival': s = 1 + (e.mood - 45) / 15; break;
+    // elders vote by allegiance
+    case 'banShrine': s = e.cultist ? -8 : 1 + (e.faith - (e.rivalFaith ?? 0)) / 12; break;
   }
   if (e !== proposer) s += opinion(e, proposer) / 20 + (feudBetween(sim, e.last, proposer.last) ? -3 : 0);
   else s += 4;
@@ -158,6 +164,9 @@ function enact(sim, prop) {
       break;
     case 'festival':
       sim.lore.extraFestival = sim.tick;
+      break;
+    case 'banShrine':
+      banShrine(sim);
       break;
   }
 }

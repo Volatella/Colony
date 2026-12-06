@@ -14,6 +14,7 @@ import { lockReason, gainDomain } from './director.js';
 import { startExodus, generationTitle } from './legacy.js';
 import { startSquall, spawnLeviathan, MAX_FISH } from './seas.js';
 import { rivalWitness } from './rival.js';
+import { nomadWitness } from './nomads.js';
 
 export const CATEGORIES = [
   { id: 'grace', name: 'Grace', desc: 'Gifts and mercies' },
@@ -25,6 +26,12 @@ export const CATEGORIES = [
 /** Settlers who see (or hear of) a divine act react to it. */
 export function witness(sim, x, y, radius, kind, strength = 1) {
   if (sim.rivalActing) sim.rivalWitnessed = true;
+  if (sim.nomads?.bands.length) {
+    for (const p of sim.world.pawns) {
+      if (p.faction !== 'nomads' || p.dead || p.left) continue;
+      if (radius === Infinity || cheb(p.x, p.y, x, y) <= radius) nomadWitness(sim, p, kind);
+    }
+  }
   for (const p of sim.world.colonists()) {
     if (radius !== Infinity && cheb(p.x, p.y, x, y) > radius) continue;
     if (sim.rivalActing) {

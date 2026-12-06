@@ -163,6 +163,45 @@ await step('world code', async () => {
   await page.keyboard.press('4');
   await page.waitForTimeout(1500);
 });
+await step('travellers and the map editor', async () => {
+  // a band of travellers camps nearby, and the Colony tab offers them a dream
+  await page.evaluate(async () => {
+    const sim = window.game.sim;
+    const { spawnBand } = await import('./src/sim/nomads.js');
+    sim.tick = Math.max(sim.tick, 41 * 1440);
+    window.smokeBand = !!spawnBand(sim);
+  });
+  await page.keyboard.press('c');
+  await page.waitForTimeout(400);
+  if (await page.evaluate(() => window.smokeBand)) {
+    const txt = await page.locator('#tab-colony').innerText();
+    if (!/travellers/i.test(txt)) throw new Error('no Travellers section for a camped band');
+    await page.click('[data-action="invite-band"]');
+  }
+  // draw a map: begin from a seed, paint, set the landing site, save it
+  await page.click('#menu-btn');
+  await page.click('[data-action="menu-tab"][data-tab="maps"]');
+  await page.click('#map-new');
+  await page.click('[data-map-brush="b"]');
+  const box = await page.locator('#map-canvas').boundingBox();
+  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.3);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.35, box.y + box.height * 0.32, { steps: 5 });
+  await page.mouse.up();
+  await page.click('#map-save');
+  await page.waitForTimeout(200);
+  const errs = await page.locator('#map-errors').count() ? await page.locator('#map-errors').innerText() : '';
+  if (errs.trim()) throw new Error(`the map would not save: ${errs}`);
+  if (!(await page.locator('[data-map-play]').count())) throw new Error('the saved map is not listed');
+  await page.click('[data-map-play]');
+  const picked = await page.locator('#opt-map').inputValue();
+  if (!picked) throw new Error('the map was not chosen for the new world');
+  await page.click('#opt-go');
+  await page.waitForTimeout(500);
+  const hasMap = await page.evaluate(() => !!window.game.sim.options.map);
+  if (!hasMap) throw new Error('the new world was not drawn from the map');
+  await page.keyboard.press('4');
+});
 const state = await page.evaluate(() => ({
   day: window.game.sim.day,
   pop: window.game.sim.world.colonists().filter((p) => !p.dead).length,

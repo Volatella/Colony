@@ -19,8 +19,8 @@ export function isHostileTo(a, b) {
   if (a.dead || b.dead || a.id === b.id) return false;
   if (a.faction === 'gone' || b.faction === 'gone') return false;
   if (a.mental?.type === 'berserk' || b.mental?.type === 'berserk') return true;
-  if (a.faction === 'raiders') return b.faction === 'colony' || b.faction === 'traders' || b.faction === 'allies';
-  if (b.faction === 'raiders') return a.faction === 'colony' || a.faction === 'traders' || a.faction === 'allies';
+  if (a.faction === 'raiders') return b.faction === 'colony' || b.faction === 'traders' || b.faction === 'allies' || b.faction === 'nomads';
+  if (b.faction === 'raiders') return a.faction === 'colony' || a.faction === 'traders' || a.faction === 'allies' || a.faction === 'nomads';
   // vermin in the stores are everyone's enemy
   if (a.kind === 'animal' && SPECIES[a.species].pest) return b.kind === 'human' && b.faction === 'colony' && !b.child;
   if (b.kind === 'animal' && SPECIES[b.species].pest) return a.kind === 'human' && a.faction === 'colony' && !a.child;
@@ -353,8 +353,10 @@ export function chooseAnimalJob(sim, a) {
       });
     }
   }
-  // graze / wander around home
-  let home = a.home ?? { x: a.x, y: a.y };
+  // graze / wander around home; a home that could not be reached lately (across a river) is
+  // given up for a while, and the creature roams where it stands
+  const cut = a.cutOff > sim.tick;
+  let home = cut || !a.home ? { x: a.x, y: a.y } : a.home;
   // a far-off home (wolves trailing a herd) is approached in short hops, keeping paths cheap
   const far = cheb(a.x, a.y, home.x, home.y);
   if (far > 12) {
@@ -364,7 +366,7 @@ export function chooseAnimalJob(sim, a) {
   const tile = randomNearbyTile(sim, home.x + rng.int(-3, 3), home.y + rng.int(-3, 3), 7);
   if (tile == null) return makeJob('idle', 'Resting', [{ k: 'work', ticks: 60 }]);
   return makeJob('graze', sp.predator ? 'Prowling' : 'Grazing', [
-    { k: 'goto', tile, maxNodes: 1500 },
+    { k: 'goto', tile, maxNodes: cut ? 600 : 1500 },
     {
       k: 'work', ticks: rng.int(60, 240),
       onTick: () => {
@@ -372,7 +374,9 @@ export function chooseAnimalJob(sim, a) {
         return RUNNING;
       },
     },
-  ]);
+  ], { onEnd: (s2, _a, reason) => {
+    if (reason === 'failed' && !cut) a.cutOff = s2.tick + 2400;
+  } });
 }
 
 function nearestOf(sim, a, pred, r) {

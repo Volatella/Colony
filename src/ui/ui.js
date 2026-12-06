@@ -8,13 +8,15 @@ import { CROP_IDS } from '../sim/world.js';
 import { COMMANDMENTS, COMMANDMENT_COST, issueCommandment, leaderOf, backstoryOf, isRestDay } from '../sim/society.js';
 import { statusOf, STATUS_LABEL, attitudeColor, factionById } from '../sim/factions.js';
 import { TECHS, ERAS, TECH_BY_ID, eraOf, available, setFocus, ERA_GATE } from '../sim/tech.js';
-import { listSaves, saveToSlot, loadFromSlot, deleteSlot, getSettings, setSettings, getAchievements, setAchievements } from './storage.js';
+import { listSaves, saveToSlot, loadFromSlot, deleteSlot, getSettings, setSettings, getAchievements, setAchievements, getMaps } from './storage.js';
 import { HELP_HTML } from './tutorial.js';
 import {
   enabledMods, choicesWith, modsBody, bindMods, scenariosBody, bindScenarios, optionsFromCode, exportSave, importSave, encodeWorld, sameMods,
 } from './menus.js';
 import { lateColonyHtml, pawnLoreHtml, templeHtml, epilogueHtml, rivalHtml, rivalShrineHtml } from './lateui.js';
 import { answerRival, strikeShrine, answerCost, TEMPERS } from '../sim/rival.js';
+import { mapsBody, bindMaps } from './mapeditor.js';
+import { inviteBand } from '../sim/nomads.js';
 import { swayCouncil } from '../sim/council.js';
 import { inspireWonder } from '../sim/wonders.js';
 import { dedicateTemple } from '../sim/lore.js';
@@ -91,6 +93,11 @@ export class UI {
         const err = a === 'sway' ? swayCouncil(this.sim, +el.dataset.dir)
           : a === 'inspire' ? inspireWonder(this.sim, el.dataset.wonder)
             : dedicateTemple(this.sim, +el.dataset.building, +el.dataset.myth);
+        if (err) this.flashHint(err);
+        this.lastInspect = '';
+        this.update(true);
+      } else if (a === 'invite-band') {
+        const err = inviteBand(this.sim);
         if (err) this.flashHint(err);
         this.lastInspect = '';
         this.update(true);
@@ -410,7 +417,7 @@ export class UI {
         <div class="actions">${['smite', 'bless'].map((a) => this.actionBtn(a, p)).join('')}</div>`;
     }
     const ally = p.faction === 'allies' ? factionById(sim, p.allyOf) : null;
-    const facLabel = p.faction === 'raiders' ? `<span class="neg">${p.raidLeader ? 'Warlord' : 'Raider'}</span>` : p.faction === 'traders' ? 'Merchant' : p.faction === 'gone' ? 'Deserter'
+    const facLabel = p.faction === 'raiders' ? `<span class="neg">${p.raidLeader ? 'Warlord' : 'Raider'}</span>` : p.faction === 'traders' ? 'Merchant' : p.faction === 'nomads' ? `Traveller of ${esc(this.sim.nomads?.bands.find((b) => b.id === p.band)?.name ?? 'the road')}` : p.faction === 'gone' ? 'Deserter'
       : p.faction === 'prisoner' ? '<span style="color:#ffc890">Prisoner</span>' : p.faction === 'released' ? 'Released captive' : ally ? `<span style="color:${ally.color}">Ally from ${esc(ally.name)}</span>` : 'Settler';
     const ageLabel = p.child ? `child, ${Math.floor(p.age)}` : `${Math.floor(p.age)}`;
     const leader = leaderOf(sim) === p;
@@ -1003,7 +1010,8 @@ export class UI {
     const m = $('#modal');
     const first = this.firstMenu;
     if (tab !== 'scenarios') this.editing = null;
-    const tabs = `<div class="menu-tabs">${[['new', 'New world'], ['saves', first ? 'Continue' : 'Save & load'], ['mods', 'Mods'], ['scenarios', 'Scenarios'], ['settings', 'Settings']]
+    if (tab !== 'maps') this.mapEdit = null;
+    const tabs = `<div class="menu-tabs">${[['new', 'New world'], ['saves', first ? 'Continue' : 'Save & load'], ['mods', 'Mods'], ['scenarios', 'Scenarios'], ['maps', 'Maps'], ['settings', 'Settings']]
       .map(([k, l]) => `<button data-action="menu-tab" data-tab="${k}" class="${tab === k ? 'active' : ''}">${l}</button>`).join('')}</div>`;
     let body = '';
     let ch = null;
@@ -1029,6 +1037,10 @@ export class UI {
       <div class="row">
         <div style="flex:1"><label>Land</label><select id="opt-biome" ${sc0.biome ? 'disabled' : ''}>${ch.biomes.map((v) => `<option value="${esc(v.id)}" ${v.id === (sc0.biome ?? 'temperate') ? 'selected' : ''}>${esc(v.icon)} ${esc(v.name)}</option>`).join('')}</select>
         <div class="small muted" id="opt-biome-desc">${esc(ch.biomes.find((b) => b.id === (sc0.biome ?? 'temperate'))?.desc ?? '')}</div></div>
+      </div>
+      <div class="row">
+        <div style="flex:1"><label>Map</label><select id="opt-map"><option value="">Drawn by the seed</option>${getMaps().map((m) => `<option value="${esc(m.id)}" ${m.id === preset.map ? 'selected' : ''}>✎ ${esc(m.name)}</option>`).join('')}</select>
+        <div class="small muted">Draw your own in the Maps tab.</div></div>
       </div>
       <div class="row">
         <div><label>Storyteller</label><select id="opt-story">${Object.entries(STORYTELLERS).map(([k, v]) => `<option value="${k}" ${k === 'fate' ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select></div>
@@ -1057,6 +1069,8 @@ export class UI {
       body = modsBody();
     } else if (tab === 'scenarios') {
       body = scenariosBody(this);
+    } else if (tab === 'maps') {
+      body = mapsBody(this);
     } else {
       const st = this.settings;
       body = `<label class="check"><input type="checkbox" id="set-autosave" ${st.autosave ? 'checked' : ''}> Autosave every in-game day</label>
@@ -1083,6 +1097,11 @@ export class UI {
         unlimited: $('#opt-power').value === 'unlimited',
         mods: enabledMods(),
       };
+      const map = getMaps().find((x) => x.id === $('#opt-map').value);
+      if (map) {
+        const { id, ...rest } = map;
+        o.map = rest;
+      }
       if (choice?.custom) {
         const { id, ...def } = choice.custom;
         o.scenario = `custom-${id}`;
@@ -1123,6 +1142,7 @@ export class UI {
     });
     if (tab === 'mods') bindMods(this);
     if (tab === 'scenarios') bindScenarios(this);
+    if (tab === 'maps') bindMaps(this);
     $('#opt-scenario')?.addEventListener('change', (e) => {
       const sc = ch.scenarios.find((x) => x.id === e.target.value);
       $('#opt-scenario-desc').textContent = sc.desc;

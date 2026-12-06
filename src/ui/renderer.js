@@ -285,6 +285,7 @@ export class Renderer {
     this.drawBuildings(g);
     this.drawMooredBoats(g);
     this.drawPlants(g);
+    this.drawCamps(g);
     this.drawSmoke(g);
     this.drawCorpses(g);
     this.drawPawns(g);
@@ -332,6 +333,41 @@ export class Renderer {
         g.fillStyle = 'rgba(220,235,255,0.35)';
         g.fillRect(x * TILE + (hash(i) % 10), y * TILE + 6 + ((hash(i) >> 3) % 6), 5, 1);
       }
+    }
+  }
+
+  /** Nomad tents around a smouldering fire. */
+  drawCamps(g) {
+    for (const band of this.sim.nomads?.bands ?? []) {
+      if (band.state !== 'camped') continue;
+      const cx = band.camp.x * TILE + TILE / 2, cy = band.camp.y * TILE + TILE / 2;
+      const tents = [[-2, -1, '#b89a6a'], [1, -2, '#a07850'], [2, 1, '#c8b080'], [-1, 2, '#9a8a6a']];
+      for (const [dx, dy, col] of tents.slice(0, Math.max(2, Math.min(4, band.members.length)))) {
+        const x = cx + dx * TILE, y = cy + dy * TILE;
+        g.fillStyle = 'rgba(0,0,0,0.25)';
+        g.fillRect(x - 7, y + 5, 15, 3);
+        g.fillStyle = col;
+        g.beginPath();
+        g.moveTo(x - 7, y + 6);
+        g.lineTo(x, y - 7);
+        g.lineTo(x + 7, y + 6);
+        g.closePath();
+        g.fill();
+        g.fillStyle = 'rgba(40,28,18,0.8)';
+        g.beginPath();
+        g.moveTo(x - 2, y + 6);
+        g.lineTo(x, y);
+        g.lineTo(x + 2, y + 6);
+        g.closePath();
+        g.fill();
+      }
+      const t = (this.sim.tick % 20) / 20;
+      g.fillStyle = '#5a4030';
+      g.fillRect(cx - 4, cy + 1, 8, 2);
+      g.fillStyle = t < 0.5 ? '#ffb040' : '#ff8030';
+      g.beginPath();
+      g.arc(cx, cy, 2.5, 0, Math.PI * 2);
+      g.fill();
     }
   }
 
@@ -1195,7 +1231,7 @@ export class Renderer {
     g.font = '5px sans-serif';
     for (const { p, x, y } of labels) {
       const name = p.first;
-      const col = p.faction === 'raiders' ? '#ff8a80' : p.faction === 'traders' ? '#9fd8ff' : p.faction === 'allies' ? '#a0c8ff' : p.faction === 'prisoner' ? '#ffc890' : p.faction === 'released' ? '#c0b8a8' : p.mental ? '#ffb060' : '#f4ecd8';
+      const col = p.faction === 'raiders' ? '#ff8a80' : p.faction === 'traders' ? '#9fd8ff' : p.faction === 'nomads' ? '#e0d090' : p.faction === 'allies' ? '#a0c8ff' : p.faction === 'prisoner' ? '#ffc890' : p.faction === 'released' ? '#c0b8a8' : p.mental ? '#ffb060' : '#f4ecd8';
       g.fillStyle = 'rgba(0,0,0,0.55)';
       const w = g.measureText(name).width + 3;
       g.fillRect(x - w / 2, y + 8, w, 6);
@@ -1210,6 +1246,7 @@ export class Renderer {
     let shirt = SHIRT[(h >> 3) % SHIRT.length];
     if (p.faction === 'raiders') shirt = '#7a2020';
     if (p.faction === 'traders') shirt = '#2f6a8a';
+    if (p.faction === 'nomads') shirt = '#8a6a3a';
     if (p.faction === 'allies') shirt = this.sim.factions?.list.find((f) => f.id === p.allyOf)?.color ?? '#3a5a9a';
     if (p.faction === 'prisoner' || p.faction === 'released') shirt = '#c08040';
     const hair = HAIR[(h >> 6) % HAIR.length];

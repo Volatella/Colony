@@ -105,6 +105,12 @@ browsers block ES modules on `file://`.)
   each of its acts within the hour, at half the price, and everyone who sees the answer turns
   back to you. You can also strike its shrine, and the council can vote to tear it down. Starved
   of worship, it leaves. In the **Two Gods** scenario it is there from the first day.
+- **Travellers**: from the second year, nomad bands follow the seasons across the land and pitch
+  their tents by the water. They trade, and they watch. A full larder, a feast while they are
+  camped, a god they know, a miracle, a kind council vote or a dream from you may persuade them
+  to stay. Otherwise they move on, and their old fires leave the ground richer.
+- **Map editor**: paint a land of your own in the Maps menu, with rivers, forests, hills and
+  iron, and mark where the settlers land. Play it, download it, or share it in a world code.
 - **Mods, scenarios and world codes**: the Mods menu installs JSON mods that add or change
   items, crops, buildings, creatures, lands, traits, technologies and scenarios. It checks each
   mod and says exactly what is wrong with a broken one. Two examples ship in `mods/`: Orchards

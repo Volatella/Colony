@@ -77,3 +77,15 @@ export const getMods = () => getList('mods');
 export const setMods = (list) => ls()?.setItem(PREFIX + 'mods', JSON.stringify(list));
 export const getCustomScenarios = () => getList('scenarios');
 export const setCustomScenarios = (list) => ls()?.setItem(PREFIX + 'scenarios', JSON.stringify(list));
+
+/** Maps drawn in the editor: [{id, name, w, h, cells, start}]. */
+export function getMaps() {
+  try {
+    return JSON.parse(ls()?.getItem(PREFIX + 'maps') ?? '[]');
+  } catch {
+    return [];
+  }
+}
+export function setMaps(list) {
+  ls()?.setItem(PREFIX + 'maps', JSON.stringify(list));
+}

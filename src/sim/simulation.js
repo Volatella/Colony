@@ -35,7 +35,9 @@ import { applyMods, registerScenario } from './mods.js';
 import { makeLore, hourlyLore, dailyLore, recordSlaying, loreMood } from './lore.js';
 import { makeCouncil, dailyCouncil, feudMood } from './council.js';
 import { hourlyRival, dailyRival, rivalMood, arrive } from './rival.js';
+import { makeNomads, hourlyNomads, dailyNomads, chooseNomadJob } from './nomads.js';
 import { onWonderBuilt, dailyWonders } from './wonders.js';
+import { validateMap } from './maps.js';
 
 const DISEASES = {
   flu: { name: 'Flu', rate: 0.012, imm: 0.022, drain: 0.15, contagion: 0.02 },
@@ -82,6 +84,7 @@ export class Simulation {
     this.lore = makeLore();
     this.council = makeCouncil();
     this.rival = null;
+    this.nomads = makeNomads();
     this.rivalActing = false;
     this.onBeastSlain = (a) => {
       beastSlain(this, a);
@@ -145,7 +148,7 @@ export class Simulation {
   init() {
     const { world, rng } = this;
     const biome = BIOMES[this.options.biome];
-    generateWorld(world, rng, biome);
+    generateWorld(world, rng, biome, this.options.map && !validateMap(this.options.map).length ? this.options.map : null);
     placeRuins(this);
     initFish(this);
     const c = world.center;
@@ -295,6 +298,7 @@ export class Simulation {
     if (p.boat != null) return jobRowHome(this, p);
     if (p.faction === 'raiders') return chooseRaiderJob(this, p);
     if (p.faction === 'traders') return chooseVisitorJob(this, p);
+    if (p.faction === 'nomads') return chooseNomadJob(this, p);
     if (p.faction === 'allies') return chooseAllyJob(this, p);
     if (p.faction === 'prisoner') return choosePrisonerJob(this, p);
     if (p.faction === 'released') return leaveMapJob(this, p, 'Heading home');
@@ -408,6 +412,7 @@ export class Simulation {
     hourlySociety(this);
     hourlyLore(this);
     if (this.rival) hourlyRival(this);
+    if (this.nomads.bands.length) hourlyNomads(this);
     hourlyFactions(this);
     // favor
     const d = this.director;
@@ -606,6 +611,7 @@ export class Simulation {
     dailyWonders(this);
     dailyLore(this);
     if (this.rival) dailyRival(this);
+    dailyNomads(this);
     dailySeas(this);
     // manhunting rages burn out
     for (const a of world.pawns) {

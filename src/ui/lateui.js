@@ -6,6 +6,7 @@ import { WONDERS, INSPIRE_COST, wonderOptions, wondersUnlocked, lateGame } from 
 import { upcoming, directorView, mythById, epilogue, DEDICATE_COST } from '../sim/lore.js';
 import { TEMPERS, followers, rivalShrine, answerCost, STRIKE_COST } from '../sim/rival.js';
 import { POWER_BY_ID } from '../sim/powers.js';
+import { campedBands, bandMembers, INVITE_COST } from '../sim/nomads.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
@@ -40,6 +41,14 @@ export function lateColonyHtml(sim) {
     }
     for (const d of C.decisions.slice(-3).reverse()) html += `<div class="small ${d.passed ? 'pos' : 'muted'}">${d.passed ? '✓' : '✗'} ${esc(d.text)} (${esc(d.tally)})</div>`;
     for (const f of C.feuds) html += `<div class="small neg">House ${esc(f.a)} and House ${esc(f.b)} are at feud. A marriage between them would end it.</div>`;
+  }
+  // travellers
+  for (const band of campedBands(sim)) {
+    const m = bandMembers(sim, band);
+    const mood = band.welcome >= 50 ? 'they seem ready to stay' : band.welcome >= 25 ? 'they are warming to the colony' : band.welcome >= 0 ? 'they watch the colony warily' : 'they are not happy here';
+    html += `<h4>Travellers</h4><div class="list-row" data-action="select-pawn" data-pawn="${m[0]?.id ?? ''}"><span class="nm">⛺ ${esc(band.name)} (${m.length})</span><span class="small muted">${band.god === 'rival' && sim.rival ? `follow ${esc(sim.rival.name)}` : 'know the Director'}</span></div>
+      <div class="small muted">Camped by the water for a few days; ${mood}. A full larder, a feast, a kind council or a sign from above may win them.</div>
+      <button class="small" data-action="invite-band" ${band.invited || (sim.director.favor < INVITE_COST && !sim.director.unlimited) ? 'disabled' : ''}>Send their elders a dream <span class="muted">${INVITE_COST}</span></button>`;
   }
   // wonders
   const built = WONDERS.filter((w) => world.buildingsOf(w).length);

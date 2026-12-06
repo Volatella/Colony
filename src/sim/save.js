@@ -59,6 +59,7 @@ export function serialize(sim) {
     lore: clone(sim.lore),
     council: clone(sim.council),
     rival: clone(sim.rival),
+    nomads: clone(sim.nomads),
     artifacts: [...sim.artifacts],
     goal: clone(sim.goal),
     lastRaidFrom: sim.lastRaidFrom ?? null,
@@ -121,6 +122,7 @@ export function restoreInto(sim, json) {
   if (d.lore) sim.lore = d.lore;
   if (d.council) sim.council = d.council;
   sim.rival = d.rival ?? null;
+  if (d.nomads) sim.nomads = d.nomads;
   sim.artifacts = d.artifacts ?? [];
   if (d.goal) sim.goal = d.goal;
   if (!sim.director.domains) sim.director.domains = makeDomains();

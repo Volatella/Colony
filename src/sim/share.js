@@ -1,5 +1,6 @@
 // World codes: a short text that carries everything needed to begin the same world again —
-// seed, land, scenario (a custom one travels whole), settlers, storyteller and which mods.
+// seed, land, scenario (a custom one travels whole), a hand-drawn map, settlers, storyteller and
+// which mods.
 import { modSignature } from './mods.js';
 
 const PREFIX = 'PRV1.';
@@ -24,6 +25,7 @@ export function encodeWorld(opts) {
   };
   if (opts.scenarioDef) o.sd = opts.scenarioDef;
   if (opts.mods?.length) o.m = modSignature(opts.mods);
+  if (opts.map) o.mp = opts.map;
   return PREFIX + toBase64Url(JSON.stringify(o));
 }
 
@@ -43,7 +45,7 @@ export function decodeWorld(code) {
   if (!o || typeof o !== 'object' || !Number.isFinite(o.s)) throw new Error('That world code has no seed.');
   return {
     seed: o.s, biome: String(o.b ?? 'temperate'), colonists: Math.max(1, Math.min(12, o.c | 0 || 5)), scenario: String(o.sc ?? 'sandbox'),
-    storyteller: String(o.st ?? 'fate'), unlimited: !!o.u, scenarioDef: o.sd ?? undefined,
+    storyteller: String(o.st ?? 'fate'), unlimited: !!o.u, scenarioDef: o.sd ?? undefined, map: o.mp && typeof o.mp === 'object' ? o.mp : undefined,
     mods: Array.isArray(o.m) ? o.m.filter((x) => Array.isArray(x) && x.length === 2).map(([id, hash]) => ({ id: String(id), hash: String(hash) })) : [],
   };
 }

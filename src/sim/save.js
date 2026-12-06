@@ -63,6 +63,7 @@ export function serialize(sim) {
     defence: clone(sim.defence),
     roads: clone(sim.roads),
     crafts: clone(sim.crafts),
+    fronts: clone(sim.fronts),
     artifacts: [...sim.artifacts],
     goal: clone(sim.goal),
     lastRaidFrom: sim.lastRaidFrom ?? null,
@@ -131,6 +132,7 @@ export function restoreInto(sim, json) {
   if (d.defence) sim.defence = d.defence;
   if (d.roads) sim.roads = d.roads;
   if (d.crafts) sim.crafts = d.crafts;
+  if (d.fronts) sim.fronts = d.fronts;
   sim.artifacts = d.artifacts ?? [];
   if (d.goal) sim.goal = d.goal;
   if (!sim.director.domains) sim.director.domains = makeDomains();

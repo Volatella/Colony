@@ -16,6 +16,7 @@ import { tornadoNear, ratsFeed } from './catastrophes.js';
 import { gatheringCalls, jobAttend, isRestDay, hasCommandment, wantsToDesecrate, jobDesecrate } from './society.js';
 import { siegeJob } from './walls.js';
 import { jobPave } from './roads.js';
+import { stormHaste } from './fronts.js';
 
 export function isHostileTo(a, b) {
   if (a.dead || b.dead || a.id === b.id) return false;
@@ -87,7 +88,8 @@ const WORK = [
 function workOrder(sim, p) {
   return WORK.map((w) => ({
     w,
-    score: w.pri + (w.skill ? (p.skills[w.skill] ?? 0) * 0.25 : 0) + sim.rng.next() * 3 + (w.honour && hasCommandment(sim, 'honourDead') ? 8 : 0),
+    score: w.pri + (w.skill ? (p.skills[w.skill] ?? 0) * 0.25 : 0) + sim.rng.next() * 3 + (w.honour && hasCommandment(sim, 'honourDead') ? 8 : 0) +
+      ((w.key === 'harvest' || w.key === 'haul') && stormHaste(sim) ? 6 : 0),
   })).sort((a, b) => b.score - a.score);
 }
 

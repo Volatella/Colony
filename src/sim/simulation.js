@@ -41,6 +41,7 @@ import { validateMap } from './maps.js';
 import { makeDefence, dailyWalls, wallMood, raidEnded, onWallBuilt } from './walls.js';
 import { makeRoads, dailyRoads, kinArrive } from './roads.js';
 import { makeCrafts, dailyCrafts, clothesBonus, sellTrinkets } from './crafts.js';
+import { makeFronts, hourlyFronts } from './fronts.js';
 
 const DISEASES = {
   flu: { name: 'Flu', rate: 0.012, imm: 0.022, drain: 0.15, contagion: 0.02 },
@@ -71,6 +72,7 @@ export class Simulation {
     this.world = new World(this.options.width, this.options.height);
     this.tick = 6 * TICKS_PER_HOUR; // dawn on the first day
     this.env = makeEnv();
+    this.fronts = makeFronts(this.seed ?? this.options.seed);
     this.colony = {};
     this.director = {
       favor: 60, maxFavor: 100, unlimited: !!opts.unlimited, grace: 0, wrath: 0, used: {}, fertility: 1, fertilityUntil: 0,
@@ -395,6 +397,7 @@ export class Simulation {
   // ------------------------------------------------------------ hourly / daily
   hourly() {
     const { world, rng } = this;
+    hourlyFronts(this);
     updateColonyNeeds(this);
     if (this.hour % 3 === 1) planProjects(this);
     const cols = world.colonists();

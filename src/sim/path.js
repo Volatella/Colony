@@ -102,7 +102,9 @@ export function findPath(world, start, opts) {
   };
   // snow makes every step dearer; scale the estimate so deep snow doesn't exhaust the search budget
   const water = !!opts.water;
-  const pass = water ? (i) => waterPass(world, i) : (i) => world.passable(i);
+  // walls and gates only enter the search once the colony has built some
+  const mover = opts.mover ?? null;
+  const pass = water ? (i) => waterPass(world, i) : world.wallCount ? (i) => world.passable(i) && !world.blocks(i, mover) : (i) => world.passable(i);
   const hw = water ? 1 : 1 + (world.snowLevel > 0.3 ? world.snowLevel * 0.6 : 0);
   const h = (i) => {
     if (goal < 0) return 0;

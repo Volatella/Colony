@@ -952,6 +952,12 @@ export class Renderer {
           g.lineWidth = 1;
           break;
         }
+        case 'palisade':
+        case 'gate':
+        case 'stonewall': {
+          drawWall(g, this.sim.world, b, X, Y, t);
+          break;
+        }
         case 'watchtower': {
           g.fillStyle = 'rgba(0,0,0,0.35)';
           g.fillRect(X + 4, Y + 6, Wd - 2, Ht - 2);
@@ -1829,4 +1835,92 @@ function shade(hex, amt) {
 function hexA(hex, a) {
   const n = parseInt(hex.slice(1), 16);
   return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${Math.max(0, a)})`;
+}
+
+// A wall segment joins up with its neighbours on the ring: sharpened stakes, a plank gate, or
+// coursed stone. Battered segments show splits and cracks.
+function drawWall(g, world, b, X, Y) {
+  const at = (dx, dy) => {
+    const x = b.x + dx, y = b.y + dy;
+    if (!world.inBounds(x, y)) return false;
+    const id = world.buildingAt[world.idx(x, y)];
+    const o = id >= 0 && world.buildings.get(id);
+    return !!(o && BUILDINGS[o.type].defence);
+  };
+  const cx = X + 8, cy = Y + 8;
+  const hurt = b.built ? 1 - b.hp / 100 : 0;
+  const ghost = !b.built;
+  g.globalAlpha = ghost ? 0.45 : 1;
+  // the run of the wall toward each neighbour
+  const links = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]].filter(([dx, dy]) => at(dx, dy));
+  if (b.type === 'stonewall') {
+    g.strokeStyle = '#4a4a52';
+    g.lineWidth = 7;
+    g.lineCap = 'round';
+    for (const [dx, dy] of links) {
+      g.beginPath();
+      g.moveTo(cx, cy);
+      g.lineTo(cx + dx * 8, cy + dy * 8);
+      g.stroke();
+    }
+    g.fillStyle = '#8c8c96';
+    g.fillRect(X + 3, Y + 3, 10, 10);
+    g.strokeStyle = '#6a6a74';
+    g.lineWidth = 1;
+    g.strokeRect(X + 3.5, Y + 3.5, 9, 9);
+    g.beginPath();
+    g.moveTo(X + 3, Y + 8);
+    g.lineTo(X + 13, Y + 8);
+    g.moveTo(X + 8, Y + 3);
+    g.lineTo(X + 8, Y + 8);
+    g.stroke();
+  } else {
+    g.strokeStyle = b.type === 'gate' ? '#6a4a26' : '#7a5a30';
+    g.lineWidth = 4;
+    g.lineCap = 'round';
+    for (const [dx, dy] of links) {
+      g.beginPath();
+      g.moveTo(cx, cy);
+      g.lineTo(cx + dx * 8, cy + dy * 8);
+      g.stroke();
+    }
+    if (b.type === 'gate') {
+      g.fillStyle = '#5a3c1c';
+      g.fillRect(X + 2, Y + 2, 12, 12);
+      g.fillStyle = '#8a6838';
+      for (let k = 0; k < 3; k++) g.fillRect(X + 3 + k * 4, Y + 3, 3, 10);
+      g.fillStyle = '#3a2a16';
+      g.fillRect(X + 2, Y + 7, 12, 2);
+    } else {
+      // three sharpened stakes
+      g.fillStyle = '#8a6838';
+      for (let k = 0; k < 3; k++) {
+        const sx = X + 3 + k * 4;
+        g.beginPath();
+        g.moveTo(sx, Y + 14);
+        g.lineTo(sx, Y + 4);
+        g.lineTo(sx + 1.5, Y + 1);
+        g.lineTo(sx + 3, Y + 4);
+        g.lineTo(sx + 3, Y + 14);
+        g.fill();
+      }
+    }
+  }
+  if (hurt > 0.25) {
+    g.strokeStyle = 'rgba(20,12,6,0.85)';
+    g.lineWidth = 1;
+    g.beginPath();
+    g.moveTo(X + 5, Y + 3);
+    g.lineTo(X + 8, Y + 8);
+    g.lineTo(X + 6, Y + 13);
+    if (hurt > 0.6) {
+      g.moveTo(X + 11, Y + 2);
+      g.lineTo(X + 9, Y + 9);
+      g.lineTo(X + 12, Y + 14);
+    }
+    g.stroke();
+  }
+  g.lineCap = 'butt';
+  g.lineWidth = 1;
+  g.globalAlpha = 1;
 }

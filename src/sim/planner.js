@@ -8,6 +8,7 @@ import { an } from './text.js';
 import { husbandryNeeds, wantPen } from './husbandry.js';
 import { wantBoat, findDockSite, hasCoast } from './seas.js';
 import { nextWonder, canBegin } from './wonders.js';
+import { planWalls } from './walls.js';
 
 export function updateColonyNeeds(sim) {
   const { world } = sim;
@@ -166,6 +167,8 @@ export function planProjects(sim) {
     if (!Object.entries(d.cost).every(([k, n]) => world.inventory[k] >= n * 0.5)) continue;
     if (place(sim, id, plan.priority ?? 6)) return;
   }
+  // a wall, once the colony has resolved to build one
+  if (planWalls(sim)) return;
   // defences, once the colony has learned that raiders come
   if ((sim.stats.raids ?? 0) > 0 && c.pop >= 4) {
     if (!has('watchtower') && world.inventory.wood >= 25) return placeTower(sim);

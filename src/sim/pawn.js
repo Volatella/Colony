@@ -297,6 +297,8 @@ export function kill(sim, p, cause) {
     p.carry = null;
   }
   if (p.kind === 'animal') {
+    const foe = p.tamed && p.lastHitBy != null ? world.getPawn(p.lastHitBy) : null;
+    if (foe && foe.kind === 'animal' && !foe.tamed && sim.stats) sim.stats.livestockLost = (sim.stats.livestockLost ?? 0) + 1;
     const meat = SPECIES[p.species].meat ?? 0;
     if (meat) world.dropItem(here, 'meat', meat);
     const hides = SPECIES[p.species].hides ?? 0;
@@ -305,6 +307,13 @@ export function kill(sim, p, cause) {
     return;
   }
   world.corpses.push({ id: p.id, name: p.name, faction: p.faction, tile: here, tick: sim.tick, buried: false });
+  if (p.faction === 'colony' && sim.stats) {
+    const foe = p.lastHitBy != null ? world.getPawn(p.lastHitBy) : null;
+    if (foe && /blood loss|wound/.test(cause) && (foe.faction === 'raiders' || (foe.kind === 'animal' && !foe.tamed && SPECIES[foe.species].predator))) {
+      sim.stats.slainByFoes = (sim.stats.slainByFoes ?? 0) + 1;
+      sim.stats.slainByFoesLast = foe.kind === 'animal' ? 'wolves' : 'raiders';
+    }
+  }
   if (p.gear.weapon && p.faction !== 'colony') world.dropItem(here, 'weapons', 1);
   if (p.gear.bow && p.faction !== 'colony') world.dropItem(here, 'bows', 1);
   if (p.faction === 'colony') {

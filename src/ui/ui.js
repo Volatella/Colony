@@ -17,6 +17,7 @@ import { lateColonyHtml, pawnLoreHtml, templeHtml, epilogueHtml, rivalHtml, riva
 import { answerRival, strikeShrine, answerCost, TEMPERS } from '../sim/rival.js';
 import { mapsBody, bindMaps } from './mapeditor.js';
 import { inviteBand } from '../sim/nomads.js';
+import { ringStatus } from '../sim/walls.js';
 import { swayCouncil } from '../sim/council.js';
 import { inspireWonder } from '../sim/wonders.js';
 import { dedicateTemple } from '../sim/lore.js';
@@ -516,6 +517,9 @@ export class UI {
     } else {
       html += this.meter('Condition', b.hp / 100, b.hp > 60 ? '#6c4' : '#e43');
     }
+    if (d.defence && b.built) {
+      html += `<div class="small muted">${b.type === 'gate' ? 'Settlers and their herds pass; raiders must break it down.' : 'Part of the ring wall.'}${b.hits ? ` Struck ${b.hits} time${b.hits === 1 ? '' : 's'}.` : ''}</div>`;
+    }
     if (d.storage) {
       html += `<h4>Colony stores (${sim.world.storedTotal()}/${sim.world.storageCapacity()})</h4><div class="grid2">`;
       for (const k in sim.world.inventory) if (sim.world.inventory[k] > 0) html += `<div>${esc(ITEMS[k].name)}</div><div>${sim.world.inventory[k]}</div>`;
@@ -715,6 +719,7 @@ export class UI {
     }
     html += `<h4>Defences</h4><div class="grid2 small"><div>Watchtowers</div><div>${sim.world.buildingsOf('watchtower').filter((b) => b.built).length}</div>
       <div>Barricades</div><div>${sim.world.buildingsOf('barricade').filter((b) => b.built).length}</div>
+      ${wallRows(sim)}
       <div>Archers</div><div>${sim.world.colonists().filter((p) => p.gear.bow).length}</div><div>Raids endured</div><div>${sim.stats.raids ?? 0}</div></div>`;
     html += this.landHtml();
     $('#tab-world').innerHTML = html;
@@ -1222,3 +1227,14 @@ export class UI {
   }
 }
 
+function wallRows(sim) {
+  const D = sim.defence;
+  if (!D?.want) return '<div>Walls</div><div class="muted">none: the settlers have felt no need</div>';
+  const st = ringStatus(sim);
+  const share = st.total ? Math.round((st.built / st.total) * 100) : 0;
+  return `<div>Ring wall</div><div>${D.closed && !st.gaps ? 'closed' : `${share}% raised`}${st.rising ? ` · ${st.rising} rising` : ''}</div>
+      <div>Gates</div><div>${st.gates}</div>
+      ${st.stone ? `<div>In stone</div><div>${st.stone} of ${st.built}</div>` : ''}
+      <div>Why</div><div>${esc(D.reason ?? '')}</div>
+      <div>Breaches</div><div>${D.breaches}</div><div>Times it held</div><div>${D.held}</div>`;
+}

@@ -14,6 +14,7 @@ import { jobTame, jobProduce, jobWeave, jobIrrigate, tameAnimalJob } from './hus
 import { jobBuildBoat } from './seas.js';
 import { tornadoNear, ratsFeed } from './catastrophes.js';
 import { gatheringCalls, jobAttend, isRestDay, hasCommandment, wantsToDesecrate, jobDesecrate } from './society.js';
+import { siegeJob } from './walls.js';
 
 export function isHostileTo(a, b) {
   if (a.dead || b.dead || a.id === b.id) return false;
@@ -258,6 +259,7 @@ export function leaveMapJob(sim, p, label = 'Leaving') {
       return x === 0 || y === 0 || x === world.w - 1 || y === world.h - 1;
     },
     maxNodes: 20000,
+    mover: p,
   });
   const go = () => {
     carryOffCaptive(sim, p);
@@ -320,8 +322,11 @@ export function chooseAnimalJob(sim, a) {
     if (foe && !foe.dead) return makeJob('fight', 'Charging', [{ k: 'attack', target: foe.id, range: 1, timeout: 400 }], { combat: true });
   }
   if (a.manhunter) {
-    const prey = nearestOf(sim, a, (o) => o.kind === 'human' && (o.faction === 'colony' || o.faction === 'traders'), 60);
-    if (prey) return makeJob('hunt', 'Stalking prey', [{ k: 'attack', target: prey.id, range: 1, timeout: 500 }], { combat: true });
+    const prey = nearestOf(sim, a, (o) => o.kind === 'human' && (o.faction === 'colony' || o.faction === 'traders') && !(a.unreachable?.[o.id] > sim.tick), 60);
+    // behind a wall, prey is given up for a while: the beast paces outside
+    if (prey) return makeJob('hunt', 'Stalking prey', [{ k: 'attack', target: prey.id, range: 1, timeout: 500 }], { combat: true, onEnd: (s, _a, reason) => {
+      if (reason === 'failed' && s.world.wallCount) a.unreachable = { ...(a.unreachable || {}), [prey.id]: s.tick + 600 };
+    } });
   }
   if (sp.predator && a.needs.food < 0.45) {
     // eat meat lying around
@@ -437,6 +442,9 @@ export function chooseRaiderJob(sim, r) {
     }
     return leaveMapJob(sim, r, r.carry ? 'Escaping with loot' : carrying ? 'Escaping with a captive' : 'Retreating');
   }
+  // a wall in the way: hack at it
+  const siege = world.wallCount ? siegeJob(sim, r, { makeJob, findPath, hereOf, RUNNING, DONE, FAIL }) : null;
+  if (siege) return siege;
   const victim = nearestOf(sim, r, (o) => o.kind === 'human' && (o.faction === 'colony' || o.faction === 'traders' || o.faction === 'allies') && !o.downed, 30);
   if (victim) return makeJob('fight', `Attacking ${victim.first}`, [{ k: 'attack', target: victim.id, range: r.gear.bow ? 6 : r.gear.weapon ? 2 : 1, timeout: 400 }], { combat: true });
   const storage = nearestStorage(world, r);
@@ -460,7 +468,8 @@ export function chooseRaiderJob(sim, r) {
       },
     ], { combat: true });
   }
-  const targets = [...world.buildings.values()].filter((b) => b.built && b.type !== 'grave');
+  // walls are hacked at only when they stand in the way (see siegeJob)
+  const targets = [...world.buildings.values()].filter((b) => b.built && b.type !== 'grave' && !BUILDINGS[b.type].defence);
   if (targets.length) {
     const b = sim.rng.pick(targets);
     return makeJob('raze', `Wrecking ${an(BUILDINGS[b.type].name.toLowerCase())}`, [

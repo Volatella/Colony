@@ -121,6 +121,10 @@ browsers block ES modules on `file://`.)
   hands lay flat stones along the busiest paths, so a road creeps out from the stores. Daughter
   villages send their folk back along the road every week or two, with news, gifts and
   reunions for families that parted.
+- **Crafts found, not researched**: settlers remember what their hands have handled. A
+  quarryman who has dug enough clay by the river, a fisher who hung her catch too near the fire,
+  a forager stained red by the berries: each may stumble on a craft. Pottery, smoking, dyes,
+  herb lore and, on the coast, shell trinkets. The chronicle names who found it.
 - **Map editor**: paint a land of your own in the Maps menu, with rivers, forests, hills and
   iron, and mark where the settlers land. Play it, download it, or share it in a world code.
 - **Mods, scenarios and world codes**: the Mods menu installs JSON mods that add or change

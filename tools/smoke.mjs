@@ -203,6 +203,20 @@ await step('roads', async () => {
   if (!/worn paths/i.test(txt)) throw new Error('no Roads lines in the World tab');
   await page.waitForTimeout(600);
 });
+await step('crafts', async () => {
+  // a settler stumbles on a craft; the Colony tab names who found it
+  await page.evaluate(async () => {
+    const sim = window.game.sim;
+    const { discover } = await import('./src/sim/crafts.js');
+    const p = sim.world.colonists()[0];
+    p.handled = { stone: 80, berries: 40 };
+    discover(sim, 'pottery', p);
+  });
+  await page.keyboard.press('c');
+  await page.waitForTimeout(400);
+  const txt = await page.locator('#tab-colony').innerText();
+  if (!/crafts found/i.test(txt) || !/pottery/i.test(txt)) throw new Error('no Crafts section in the Colony tab');
+});
 await step('travellers and the map editor', async () => {
   // a band of travellers camps nearby, and the Colony tab offers them a dream
   await page.evaluate(async () => {

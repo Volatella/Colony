@@ -10,6 +10,7 @@ import { knows, addResearch, ensureProject, researchRate } from './tech.js';
 import { wonderEffects } from './wonders.js';
 import { an } from './text.js';
 import { jobSeaFish } from './seas.js';
+import { TALLIED, tally, tendBonus } from './crafts.js';
 
 export const RUNNING = 0, DONE = 1, FAIL = 2;
 
@@ -149,6 +150,7 @@ const TOILS = {
     if (r === DONE) {
       const room = Math.max(0, world.storageFree());
       const q = Math.min(room, p.carry.qty);
+      if (TALLIED.has(p.carry.type)) tally(p, p.carry.type, q);
       world.inventory[p.carry.type] += q;
       p.carry.qty -= q;
       if (p.carry.qty > 0) world.dropItem(hereOf(world, p), p.carry.type, p.carry.qty);
@@ -791,7 +793,8 @@ export function jobTend(sim, p) {
         if (target.dead) return false;
         const herbs = world.inventory.herbs > 0;
         if (herbs) world.inventory.herbs--;
-        const q = Math.min(1, 0.35 + p.skills.medicine * 0.04 + (herbs ? 0.25 : 0) + (knows(sim, 'medicine') ? 0.2 : 0) + (sim.artifacts?.includes('healerbowl') ? 0.15 : 0));
+        const q = Math.min(1, 0.35 + p.skills.medicine * 0.04 + (herbs ? 0.25 : 0) + (knows(sim, 'medicine') ? 0.2 : 0) + (sim.artifacts?.includes('healerbowl') ? 0.15 : 0) + tendBonus(sim));
+        tally(p, 'tend');
         target.bleeding *= 1 - q;
         for (const inj of target.injuries) inj.tended = true;
         target.tendQuality = q;

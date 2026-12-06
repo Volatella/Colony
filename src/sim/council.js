@@ -9,6 +9,7 @@ import { COMMANDMENTS, hasCommandment } from './society.js';
 import { statusOf, changeAttitude } from './factions.js';
 import { WONDERS, wonderOptions, wondersUnlocked, lateGame } from './wonders.js';
 import { rivalShrine, banShrine } from './rival.js';
+import { campedBands, councilOnBand } from './nomads.js';
 
 export const SWAY_COST = 15;
 const PROPOSE_DAY = 2;
@@ -76,6 +77,9 @@ function draft(sim, proposer) {
   }
   // the shrine of another god
   if (sim.rival && !sim.rival.departed && !proposer.cultist && rivalShrine(sim)) options.push({ kind: 'banShrine', weight: 3 });
+  // travellers camped nearby: should they be asked to stay?
+  const band = campedBands(sim)[0];
+  if (band && pop < sim.options.popCap - 4) options.push({ kind: 'welcomeBand', band: band.id, name: band.name, weight: pop < 12 ? 3 : 1.5 });
   // too many mouths: some should go
   if (pop >= 24) options.push({ kind: 'exodus', weight: pop >= 28 ? 4 : 2 });
   // and if nothing presses, a festival
@@ -92,6 +96,7 @@ export function describe(sim, prop) {
     case 'wonder': return `that the colony raise a ${BUILDINGS[prop.wonder].name}`;
     case 'exodus': return 'that some families leave to found a new village';
     case 'festival': return 'that a festival be held this season';
+    case 'welcomeBand': return `that ${prop.name} be asked to settle among us`;
     case 'banShrine': return `that the shrine of ${sim.rival?.name ?? 'the other god'} be torn down`;
     default: return prop.kind;
   }
@@ -108,6 +113,12 @@ function leaning(sim, e, prop, proposer) {
     case 'exodus': s = (sim.world.colonists().length - 22) / 3 - 1; break;
     case 'festival': s = 1 + (e.mood - 45) / 15; break;
     // elders vote by allegiance
+    case 'welcomeBand': {
+      const band = sim.nomads?.bands.find((b) => b.id === prop.band);
+      s = (hasTrait(e, 'kind') ? 2 : 0) - (hasTrait(e, 'abrasive') ? 2 : 0) + ((sim.colony.foodDays ?? 0) >= 4 ? 1.5 : -2) + (band?.feasted ? 1 : 0)
+        + (band?.god === 'rival' ? (e.cultist ? 3 : -2) : e.cultist ? -1 : 0.5);
+      break;
+    }
     case 'banShrine': s = e.cultist ? -8 : 1 + (e.faith - (e.rivalFaith ?? 0)) / 12; break;
   }
   if (e !== proposer) s += opinion(e, proposer) / 20 + (feudBetween(sim, e.last, proposer.last) ? -3 : 0);
@@ -168,6 +179,9 @@ function enact(sim, prop) {
     case 'banShrine':
       banShrine(sim);
       break;
+    case 'welcomeBand':
+      councilOnBand(sim, true);
+      break;
   }
 }
 
@@ -189,6 +203,7 @@ function vote(sim) {
   if (C.decisions.length > 30) C.decisions.shift();
   sim.stats.councilVotes = (sim.stats.councilVotes ?? 0) + 1;
   if (passed) enact(sim, prop);
+  else if (prop.kind === 'welcomeBand') councilOnBand(sim, false);
   // the proposer's house feels it
   for (const p of sim.world.colonists()) if (p.last === prop.house && !p.child) addThought(sim, p, passed ? 'councilWon' : 'councilLost');
   // the bitterest opponent may turn a quarrel into a feud

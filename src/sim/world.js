@@ -1,6 +1,7 @@
 // World state: the tile grid, buildings, items, creatures and colony inventory.
 import { T, TERRAIN, P, BUILDINGS, ITEMS, CROPS } from './defs.js';
 import { makeNoise } from './rng.js';
+import { applyMap } from './maps.js';
 
 export const DIRS4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 export const DIRS8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
@@ -267,7 +268,7 @@ export class World {
 
 // ================================================================ worldgen
 
-export function generateWorld(world, rng, biome = null) {
+export function generateWorld(world, rng, biome = null, map = null) {
   const bElev = biome?.elev ?? 0, bMoist = biome?.moist ?? 0, bTrees = biome?.trees ?? 1;
   const { w, h } = world;
   const elev = makeNoise(rng.int(1, 1e9));
@@ -283,7 +284,8 @@ export function generateWorld(world, rng, biome = null) {
   const riverOffset = rng.range(0.25, 0.75);
   const riverNoise = makeNoise(rng.int(1, 1e9));
 
-  for (let y = 0; y < h; y++) {
+  if (map) applyMap(world, rng, map);
+  else for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const i = world.idx(x, y);
       const nx = x / w, ny = y / h;
@@ -327,8 +329,9 @@ export function generateWorld(world, rng, biome = null) {
   }
 
   // choose a landing site: lots of buildable land, near the middle
-  let best = null, bestScore = -Infinity;
-  for (let k = 0; k < 400; k++) {
+  let best = map?.start ? { x: map.start.x, y: map.start.y } : null, bestScore = -Infinity;
+  const tries = best ? 0 : 400;
+  for (let k = 0; k < tries; k++) {
     const x = rng.int(12, w - 13), y = rng.int(10, h - 11);
     let score = 0;
     for (let dy = -7; dy <= 7; dy++) {
@@ -342,7 +345,7 @@ export function generateWorld(world, rng, biome = null) {
     score -= Math.hypot(x - w / 2, y - h / 2) * 0.6;
     // a coastal colony settles within sight of the sea
     // ...and not so far from the hills that there is no stone to be had
-    if (sea) score -= Math.abs([x / w, 1 - x / w, y / h, 1 - y / h][seaSide] - 0.33) * 90 + Math.max(0, [x / w, 1 - x / w, y / h, 1 - y / h][mountainSide] - 0.4) * 120;
+    if (sea && !map) score -= Math.abs([x / w, 1 - x / w, y / h, 1 - y / h][seaSide] - 0.33) * 90 + Math.max(0, [x / w, 1 - x / w, y / h, 1 - y / h][mountainSide] - 0.4) * 120;
     if (score > bestScore) {
       bestScore = score;
       best = { x, y };

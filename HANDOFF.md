@@ -14,6 +14,26 @@ This file is the single source of truth for continuing development across sessio
    `gh api -X PUT repos/Volatella/Colony/pulls/<n>/merge -f merge_method=squash`.
 5. Update this file.
 
+## Design principle: organic, emergent development
+
+The owner's standing priority: **the world should develop naturally and surprise the player.**
+New features should grow out of the systems that already exist, not out of scripts or
+timers. A good feature is one the player didn't see coming, but can explain afterwards from what
+happened before.
+
+- Prefer **conditions** over **schedules**. A feature should start because of what the colony
+  lived through (raids, hunger, faith, a feud, a feast), not because day N arrived. Date gates
+  are only for keeping the early game stable (and determinism with main).
+- Let **settlers decide**. The planner, the council, the leader and individual traits should
+  choose, so two colonies end up different. The Director nudges; it does not order.
+- **Feed systems into each other.** Each new system should read the state of at least one
+  existing system and leave state another one can read (myths, opinions, attitudes, terrain,
+  deeds).
+- **Leave traces** that show history: ashes that enrich soil, scars, deeds, tales, ruins,
+  feuds.
+- Keep surprises **legible**. When something unexpected happens, the chronicle line should say
+  why, so the player can trace the cause.
+
 ## Architecture
 
 | Path | Role |
@@ -41,7 +61,10 @@ This file is the single source of truth for continuing development across sessio
 | `src/sim/council.js` | The council of houses (`sim.council`): seating elders of houses with 2+ living members, a proposal each season (`draft`, `describe`), votes by `leaning`, `swayCouncil`, `enact`, feuds (`feudBetween`, `feudMood`, ended by marriage), `dailyCouncil`. |
 | `src/sim/lore.js` | `sim.lore`: the festival calendar (`FESTIVALS`, `festivalToday`, `upcoming`), holy days on miracle anniversaries (`holyDayToday`), myths (`recordPower`, `recordSlaying`, tale-telling, `directorView`), temple dedication (`dedicateTemple`), `loreMood`, the epilogue (`epilogue`, `writeEpilogue`), `hourlyLore`/`dailyLore`. |
 | `src/sim/mods.js` | Mods: `validateMod` (schema with readable, path-prefixed errors), `applyMods` (reset to pristine tables, then lay each mod over them), `resetDefs`, `validateScenario`/`registerScenario`/`normalizeScenario` for custom scenarios, `GOAL_KINDS`, `hashOf`/`modSignature`/`sameMods`. What mods add that the colony acts on by itself is listed in `MODDED` (in `defs.js`). |
-| `src/sim/share.js` | World codes: `encodeWorld`/`decodeWorld` (`PRV1.` + base64url JSON of seed, land, settlers, scenario — a custom one whole — storyteller and mod fingerprints), `worldCodeOf(sim)`. |
+| `src/sim/rival.js` | The rival god (`sim.rival`): `arrive`, tempers and acts (`rivalAct`, `sim.rivalActing` redirects `witness`), `answerRival`/`answerCost`, `strikeShrine`, `banShrine`, followers and the Dark Shrine, departure, faction faith, `hourlyRival`/`dailyRival`, `rivalMood`. |
+| `src/sim/nomads.js` | Nomad bands (`sim.nomads`): `spawnBand`, camp-finding, `chooseNomadJob`, trade, `welcome` and joining (`dailyNomads`, `hourlyNomads`), `inviteBand`, `nomadWitness`, `councilOnBand`, ash-enriched ground. |
+| `src/sim/maps.js` | Hand-drawn maps: run-length cell format (`packCells`/`unpackCells`), `BRUSHES`, `mapFromWorld`, `validateMap`, `applyMap` (used by `generateWorld`). |
+| `src/sim/share.js` | World codes: `encodeWorld`/`decodeWorld` (`PRV1.` + base64url JSON of seed, land, settlers, scenario — a custom one whole — a drawn map, storyteller and mod fingerprints), `worldCodeOf(sim)`. |
 | `src/sim/director.js` | Director progression: domain XP and power tiers (`POWER_TIER`, `lockReason`), faith milestones, temples (`bestTemple`, `favorCap`), scenarios and goals (`SCENARIOS`, `checkGoal`, `goalProgress`), achievements (`ACHIEVEMENTS`). |
 | `src/sim/combat.js` | Melee and ranged attacks (bows, thrown spears), barricade cover, watchtower volleys. |
 | `src/sim/save.js` | JSON save/load (typed arrays as base64; jobs are dropped and re-chosen). |
@@ -53,6 +76,7 @@ This file is the single source of truth for continuing development across sessio
 | `src/ui/minimap.js`, `src/ui/storage.js` | Minimap; localStorage save slots and settings. |
 | `src/ui/audio.js` | `SoundEngine`: procedural WebAudio ambience (wind, rain, drone, birds, crickets), log stingers, power sounds. No asset files. |
 | `src/ui/lateui.js` | Late-game panels: the Colony tab's Calendar, Council (with sway buttons), Wonders (with Inspire) and Tales; a settler's view of the Director; temple dedication; the epilogue dialog. |
+| `src/ui/mapeditor.js` | The Maps menu page: map list, import/download, the paint canvas (`paint`, `draftFromSeed`), saving through `validateMap`. |
 | `src/ui/menus.js` | The Mods and Scenarios menu pages (install/enable/export mods, bundled examples from `mods/index.json`, the scenario editor), `choicesWith` (lands and scenarios on offer with given mods), `optionsFromCode`, save-file export/import. |
 | `mods/` | Example mods (`orchards.json`, `hard-winters.json`) and `index.json`, which lists them for the menu. |
 | `src/ui/tutorial.js` | `Tutorial` hint cards (`STEPS`, remembered in localStorage) and the `HELP_HTML` overlay. |
@@ -84,7 +108,8 @@ Visual-only events go in `sim.effects`; narrative goes through `sim.log(text, ki
 | 12 | Modding & sharing: data-driven definitions, a scenario editor, seed and world sharing | ✅ Done |
 | 13 | Late game: wonders, a council of houses, festivals and holy days, the colony's myths | ✅ Done |
 | 14 | A rival god: a second Director with its own followers, contested faith and miracles | ✅ Done |
-| 15 | Migration & the map editor: nomad bands, a hand-drawn world, wolves that remember | ⏳ Next |
+| 15 | Migration & the map editor: nomad bands, a hand-drawn world, wolves that remember | ✅ Done |
+| 16 | Walls that grow from need: palisades, gates, stone walls, sieges | ⏳ Next |
 
 ### Phase 3 summary (`src/sim/society.js`)
 
@@ -767,6 +792,89 @@ Visual-only events go in `sim.effects`; narrative goes through `sim.log(text, ki
   proposal to *honour* the rival's shrine. Followers do not desecrate any differently than
   before, and anyone may help build the dark shrine.
 
+### Phase 15 summary (`src/sim/nomads.js`, `src/sim/maps.js`, `src/ui/mapeditor.js`)
+
+- **Determinism**: everything new is gated (nomads from day 40, maps only when one is chosen,
+  faction faith only with a rival present). The one deliberate change is the wolf memory
+  below. With `ai.js` taken from main, fingerprints of all 15 games match main exactly. Record
+  new fingerprints from main after this merge.
+- **Nomad bands** (`sim.nomads`):
+  - From year 2, outside winter, a band arrives every 12–24 days (the first after 6–15 days) if
+    none is camped.
+  - A band is 3–5 travellers (`faction: 'nomads'`, sometimes a child) sharing a surname. They
+    camp by shallow water, 14–34 tiles from the colony, on open treeless ground. They stay 3–5
+    days, longer while the council is deciding on them.
+  - Their jobs: keep camp, visit the colony by day, defend themselves. Raiders attack them.
+    They feed themselves.
+  - They trade once when they first reach the colony (herbs, hides, berries; they take a few
+    meals if there are plenty).
+  - `welcome` decides whether they stay:
+    - each day: food (≥ 4 days of food +4, under 2 days −6) and faith (a Director band: +4
+      if average faith > 55; a rival band: +5 if a third of the colony follows the rival)
+    - +3 an hour during a feast or festival
+    - a miracle they see +12 (their god) or +4; wrath −12
+    - the council's vote +25 or −15
+    - the Director's **dream** (20 Favor, in the Colony tab) +22
+  - At departure, with welcome ≥ 50 and room under the population cap, they **join**: they are
+    registered in the history book, rival bands bring followers, and the chronicle says why
+    they stayed. Otherwise they move on, or leave angry at welcome ≤ −25.
+  - Either way, the ground within 2 tiles of their fire turns to rich soil.
+  - Drawn as tents around a fire, after the trees. They have their own label colour, and the
+    inspector calls them "Traveller of …".
+- **Council**: a new `welcomeBand` proposal. Kind elders favour it, abrasive ones oppose it. It
+  depends on food, and on whether the band shared a feast. Elders lean by allegiance when the
+  band follows the rival.
+- **Faction faith** (left over from Phase 14):
+  - When a rival arrives, each settlement gets `f.god`, about a third of them the rival (by a
+    hash, not `sim.rng`).
+  - Each day, attitude drifts ±0.4 toward neighbours who share the colony's majority god.
+    Raids and alliances already follow attitude.
+  - If the rival departs, its neighbours return to the Director.
+- **Map editor** (menu → Maps):
+  - Start from a generated land (seed and biome), paint ten brushes (grass, forest, soil, earth,
+    sand, marsh, shallow and deep water, rock, iron) at sizes 1–5, and set the landing site.
+  - `validateMap` requires 120×80 tiles, at least 12 water, 40 trees, 12 stone and 400 open
+    tiles, and a landing site away from the edge on open ground.
+  - Maps are kept in localStorage (`providence.maps`) and can be downloaded or imported as
+    `.map.json`. The New world tab has a **Map** select.
+  - `options.map` travels in world codes (`mp`) and saves. `generateWorld(world, rng, biome,
+    map)` lays the tiles, scatters bushes, and uses the map's landing site (or searches for one).
+  - Format: run-length letters, `a`–`i` for terrain in `T` order, `F`/`G` for grass/soil with a
+    tree (about 4 KB for a typical land).
+- **Wolves that remember** (`ai.js`): when an animal's graze path fails (its home is across a
+  river), it sets `a.cutOff` for 2400 ticks. Until then it roams around where it stands, with a
+  smaller path budget.
+- **Balance** (40 seeds, 11–50, day 40, Balanced Fate; the wolf change is the only difference
+  this early):
+
+  | Land | Main | Phase 15 |
+  | --- | --- | --- |
+  | temperate | 8.63 | 8.25 |
+  | tundra | 8.47 | 7.65 |
+  | arid | 7.40 | 7.70 |
+  | marsh | 8.95 | 8.38 |
+  | coast | 9.10 | 9.03 |
+  | mean | 8.51 | 8.20 |
+
+  - Every land is within the 1.0 noise band. Colonies wiped out: 11 on Phase 15, 10 on main.
+  - In marsh seeds 11–30, starving wolves stalked settlers 22 times (29 on main), and raids
+    were 103 against 97. The extra deaths come from how raids happened to play out, not from
+    the wolves.
+  - Tundra is worth re-measuring when Phase 16 changes raids.
+- **Achievement**: Open Hearth (a band settles), 30 in all.
+- **Tests**: `tests/nomads.test.js` has 7 tests, 108 in all.
+  - Year-2 arrival, a camp by water, moving on, and the soil left behind.
+  - A feast, a dream and joining.
+  - The council vote.
+  - Faction faith drift.
+  - A map's encoding, validation, world code, play and save.
+  - A wolf's memory.
+  - Saves.
+- **Smoke**: camps a band and sends a dream. Draws a map (paints water, saves it), picks it
+  under New world and begins it.
+- **Not done** (from the plan): placing ruins and herds in the editor (ruins and wildlife are
+  still procedural), and maps as a mod table (maps travel as files and world codes instead).
+
 ### Known issues / balance notes
 
 - Cold snaps are mostly solved by hearths and parkas. A colony that loses its hunters before
@@ -783,8 +891,8 @@ Visual-only events go in `sim.effects`; narrative goes through `sim.log(text, ki
 - Results swing a lot from seed to seed: a single raid can decide a colony. Compare balance
   changes with 40 seeds (11–50) and treat differences under 1.0 as noise.
 - A wolf pack in the first ten days can still wipe out a young colony (seed 10).
-- Wolves cannot reach prey across a river, and their failed `graze`/`hunt` paths are the biggest
-  pathfinding cost in long games. A per-wolf memory of unreachable targets would help.
+- Wolves cannot reach prey across a river. Since Phase 15, a failed graze path makes the animal
+  roam where it stands for 2400 ticks (`a.cutOff`), and failed hunts were already remembered.
 - Squalls are frequent on the coast (about 2 in 40 days). Watch that boat losses stay rare
   (none in 20 seeds × 40 days so far).
 - Early famine in some seeds (seed 2), before the first harvest.
@@ -792,6 +900,7 @@ Visual-only events go in `sim.effects`; narrative goes through `sim.log(text, ki
   mood. Watch this in long games.
 - Tales are told at midnight, because `dailyLore` runs in the daily tick; the text says "around
   the fire" all the same.
+- Nomad bands arrive and leave at midnight, because `dailyNomads` runs in the daily tick.
 - A struck or banned rival shrine is begun again 20–30 days later if two followers remain.
   Watch that this doesn't become a chore in long games.
 - While the rival acts (`sim.rivalActing`), `log()` rewrites "the Director" to its name and
@@ -802,41 +911,53 @@ Visual-only events go in `sim.effects`; narrative goes through `sim.log(text, ki
   `restoreSimRules`). Never run two differently-modded simulations side by side in one page or
   test.
 
-## Next phase: 15 — Migration & the map editor
+## Next phase: 16 — Walls that grow from need
 
-The colony now has a full arc (founding, ages, late game, a rival). Phase 15 widens the world
-around it. Keep the RNG discipline: new systems gated to year 2+ (or to the editor), and an
-unmodded game should still match main for its first 12 days.
+The owner asked for walls, with the standing priority above: they should feel unplanned,
+grown from what the colony has lived through. Wolves and raiders do the most harm, so this is
+also the biggest balance change since Phase 4. Gate the planner changes on the colony's own
+history (raids suffered, wolves at the pens), so a peaceful colony never builds a wall and the
+first 12 days of most games stay the same.
 
-- **Nomad bands** (new `src/sim/nomads.js`):
-  - From year 2, bands of 3–6 travellers cross the map with the seasons, camp near water for a
-    few days and move on.
-  - They trade, and they may ask to join if the colony is fed and their faith is welcome. Faith
-    can be the Director's or the rival's: a band can carry `rivalFaith` with it.
-  - A feast in their honour, a council vote, or a miracle can win them over. A slight can turn
-    them hostile.
-  - Draw them with tents. They leave camp ashes that fertilise the ground.
-- **Map editor** (a new menu tab, built on the Phase 12 mod and world-code system):
-  - Paint terrain (grass, forest, water, rock, sand, marsh), place ruins and starting herds,
-    and set the colony's start.
-  - Save the map as a mod (`maps` table) or a world code. `generateWorld` takes a map when one
-    is given.
-  - Validate it: the start must be reachable, and there must be some water and wood.
-- **Wolves that remember**: a per-wolf memory of unreachable grazing and hunting targets (the
-  long-standing pathfinding cost). This changes the RNG stream, so it is the one deliberate
-  balance change. Re-measure all five lands over 40 seeds before and after, and record the new
-  fingerprints in place of main's.
-- **Faction faith**: each neighbouring faction leans to the Director or the rival
-  (`f.god`). It shifts with the colony's own allegiance and colours diplomacy (−/+ attitude)
-  and raid frequency. This was left over from Phase 14.
+- **Palisade** (`wall` building, 1×1, wood, flammable): a new kind of building that blocks
+  movement (`world.passable` must treat it like rock for everyone but its builders' gates).
+  - Emergent siting: the planner traces a **ring** around the colony's built area, a few tiles
+    out, and lays segments a few at a time. It starts on the side raiders came from
+    (`sim.lastRaidFrom`) or where wolves took livestock. It is not built all at once.
+  - It is triggered by need: after the second raid, after a death by raiders or wolves, or by a
+    council proposal ("that we wall the village"). A colony that has known only peace does not
+    build one.
+  - Low on wood or busy farming, the colony leaves it half finished. Gaps are part of the story.
+- **Gates** (`gate`, 1×1): passable for settlers, traders, allies and nomads, closed to raiders
+  and hostile animals. At least one per side of the ring, placed where paths cross it (use the
+  most-walked tiles, which needs a light footfall counter on tiles).
+- **Stone walls** in the Bronze Age (masonry): the planner upgrades wooden segments to stone
+  one by one, starting with the most-attacked ones. Stone does not burn.
+- **Sieges and breaches**:
+  - Raiders with no path in attack the nearest wall or gate (`hp`; their damage depends on
+    their weapons). A breach becomes a gap, and the chronicle names who broke it.
+  - Defenders on the wall (next to a segment) get cover, like barricades.
+  - Fire arrows or a pyromaniac raider can set palisades alight.
+  - Wolves pace outside the walls and give up, but a manhunter can still leap a gap.
+- **Consequences that feed other systems**:
+  - Walls change paths, so farms and the woodcutters' trips outside cost time.
+  - A colony that walls itself in grows more fearful of the outside: a small mood thought
+    ("Behind our walls"), which faith may soften.
+  - A held wall becomes a deed for its defenders and a myth ("The Night the Wall Held").
+  - Rebuilding a breach is a council matter if wood is short.
+- **UI**: walls, gates, damage and breaches in the renderer, with cracked segments and
+  scaffolding. Wall segments are in the building inspector. The Colony tab has a "Defences"
+  section: ring progress, gates, breaches.
 - **Tests**:
-  - A band arrives only in year 2 and leaves.
-  - A band joins after a feast.
-  - An editor map validates, saves, loads and plays.
-  - Wolves skip remembered targets.
-  - A faction's god changes its attitude.
-- **Check**: run `npm test`, soak and smoke, and measure balance over 40 seeds with the wolf
-  change.
+  - A peaceful colony builds no wall.
+  - After raids, a ring is begun on the raid side and grows over days.
+  - Gates let settlers through and stop raiders.
+  - Raiders breach a segment, and it is rebuilt.
+  - Stone upgrades.
+  - Saves.
+  - The first 12 days of a peaceful game match main.
+- **Check**: run `npm test`, soak and smoke. Measure deaths by blood loss over 40 seeds in all
+  lands before and after; walls should cut raid deaths without making raids trivial.
 
 ## Later phases (outline)
 
@@ -850,5 +971,6 @@ unmodded game should still match main for its first 12 days.
 12. **Modding & sharing** — done.
 13. **Late game** — done.
 14. **A rival god** — done.
-15. **Migration & the map editor** — see above.
-16. **Ideas** — trade routes between daughter villages, a second continent reached by sea, weather fronts that move across the map.
+15. **Migration & the map editor** — done.
+16. **Walls that grow from need** — see above.
+17. **Ideas**, kept emergent: trade routes between daughter villages, a second continent reached by sea, weather fronts that move across the map, and settlers who found new crafts from what they find.

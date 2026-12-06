@@ -9,6 +9,7 @@ import { POWER_BY_ID, usePower, powerCost } from './powers.js';
 import { addThought, hasTrait } from './pawn.js';
 import { gainDomain } from './director.js';
 import { findSpot } from './planner.js';
+import { changeAttitude } from './factions.js';
 
 export const STRIKE_COST = 25;
 
@@ -69,6 +70,8 @@ export function arrive(sim, temper = null) {
   // any cult of the Adversary was always its work
   if (sim.society.cultName) sim.society.cultName = name;
   sim.stats.rivals = (sim.stats.rivals ?? 0) + 1;
+  // some of the neighbours hear it too
+  for (const f of sim.factions?.list ?? []) if (f.kind === 'settlement') f.god = hash(sim.seed + f.id.length * 97 + f.name.length * 13) % 3 === 0 ? 'rival' : 'director';
   sim.log(`Another power stirs in the dark beyond the firelight: ${name}, a ${TEMPERS[t].name.toLowerCase()} god, has come to contend for ${sim.colonyName}.`, 'rival');
   // the fearful and the doubting hear it first
   for (const p of sim.world.colonists()) {
@@ -287,6 +290,12 @@ export function dailyRival(sim) {
   }
   const n = followers(sim).length;
   R.peak = Math.max(R.peak, n);
+  // neighbours who share the colony's god warm to it; the others cool
+  const colonyGod = adults.length && n * 2 > adults.length ? 'rival' : 'director';
+  for (const f of sim.factions?.list ?? []) {
+    if (f.kind !== 'settlement' || !f.god) continue;
+    changeAttitude(sim, f, f.god === colonyGod ? 0.4 : -0.4, null);
+  }
   // the faithful of the rival raise it a shrine
   if (n >= 2 && !rivalShrine(sim) && sim.tick >= (R.shrineAfter ?? 0)) {
     const spot = findSpot(sim, 'rivalshrine', 18);
@@ -312,6 +321,7 @@ function depart(sim) {
   R.answer = null;
   if (sim.society.cultName === R.name) sim.society.cultName = null;
   for (const p of sim.world.colonists()) p.rivalFaith = 0;
+  for (const f of sim.factions?.list ?? []) if (f.god === 'rival') f.god = 'director';
   sim.log(`Starved of worship, ${R.name} withdraws into the dark. The colony is the Director's alone.`, 'divine');
   pushMyth(sim, { kind: 'triumph', title: `The Going of ${cap(R.name)}`, text: `${cap(R.name)} was starved of faith and left ${sim.colonyName} in Year ${sim.year}.` });
 }

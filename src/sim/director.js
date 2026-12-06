@@ -284,6 +284,7 @@ export const ACHIEVEMENTS = [
   { id: 'wrathful', name: 'The Wrathful One', icon: '☄', desc: 'Spend 500 Favor on wrath.', check: (s) => s.director.wrath >= 500 },
   { id: 'shepherd', name: 'The Gentle Hand', icon: '♥', desc: 'Spend 300 Favor on miracles without a single act of wrath.', check: (s) => s.director.grace >= 300 && s.director.wrath === 0 },
   { id: 'ashes', name: 'Ashes', icon: '✝', desc: 'A colony dies out.', check: (s) => s.world.colonists().length === 0 && s.day > 0 },
+  { id: 'openhearth', name: 'Open Hearth', icon: '⛺', desc: 'A band of travellers settles in the colony.', check: (s) => (s.nomads?.joined ?? 0) > 0 },
   { id: 'onegod', name: 'No Other Gods', icon: '☯', desc: 'A rival god is starved of worship and leaves.', check: (s) => !!s.rival?.departed },
   { id: 'victory', name: 'Fulfilled', icon: '♛', desc: 'Win any scenario.', check: (s) => s.goal?.status === 'won' },
   { id: 'dynasty', name: 'Dynasty', icon: '♜', desc: 'A family lives through three generations in one colony.', check: (s) => Object.values(s.legacy?.people ?? {}).some((r) => r.gen >= 3) },

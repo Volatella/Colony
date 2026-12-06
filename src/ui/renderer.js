@@ -1,5 +1,6 @@
 // Canvas renderer: terrain, plants, buildings, creatures, weather, light and divine effects.
 import { TERRAIN, P, T, BUILDINGS, ITEMS, SPECIES, TICKS_PER_DAY, TICKS_PER_HOUR, CROPS, DAYS_PER_SEASON } from '../sim/defs.js';
+import { frontsActive } from '../sim/fronts.js';
 import { WEATHER } from '../sim/environment.js';
 import { CROP_IDS } from '../sim/world.js';
 import { makeNoise } from '../sim/rng.js';
@@ -305,6 +306,7 @@ export class Renderer {
     this.drawFire(g);
     this.drawEffects(g);
     this.drawDisasters(g);
+    this.drawFronts(g);
     this.drawTargeting(g);
     // screen space overlays
     g.setTransform(1, 0, 0, 1, 0, 0);
@@ -1698,11 +1700,63 @@ export class Renderer {
     }
   }
 
+  /** Weather fronts drifting over the land: a cloud shadow and rain or snow beneath it. */
+  drawFronts(g) {
+    const sim = this.sim;
+    if (!frontsActive(sim) || !sim.fronts.list.length) return;
+    const t = this.time;
+    const cold = sim.env.temperature < 0;
+    const hourFrac = sim.minute / 60;
+    for (const f of sim.fronts.list) {
+      const cx = (f.x + f.vx * hourFrac) * TILE, cy = (f.y + f.vy * hourFrac) * TILE, R = f.r * TILE;
+      const v = this.view;
+      if (cx + R < v.x0 * TILE || cx - R > (v.x1 + 1) * TILE || cy + R < v.y0 * TILE || cy - R > (v.y1 + 1) * TILE) continue;
+      const storm = f.type === 'storm';
+      const grad = g.createRadialGradient(cx, cy, R * 0.2, cx, cy, R);
+      grad.addColorStop(0, `rgba(${storm ? '30,34,48' : '60,70,90'},${(storm ? 0.32 : 0.2) * f.strength})`);
+      grad.addColorStop(1, 'rgba(60,70,90,0)');
+      g.fillStyle = grad;
+      g.beginPath();
+      g.arc(cx, cy, R, 0, Math.PI * 2);
+      g.fill();
+      // rain or snow falling inside it
+      g.save();
+      g.beginPath();
+      g.arc(cx, cy, R * 0.92, 0, Math.PI * 2);
+      g.clip();
+      const n = Math.floor((storm ? 220 : 130) * f.strength * (f.r / 15) ** 2 * 0.5);
+      if (cold) {
+        g.fillStyle = 'rgba(255,255,255,0.8)';
+        for (let k = 0; k < n; k++) {
+          const hx = hash(k * 2246822519 + f.id * 97);
+          const x = cx - R + (((hx % 10000) / 10000) * 2 * R + Math.sin(t + k) * 6 + t * 8) % (2 * R);
+          const y = cy - R + ((((hx >> 7) % 10000) / 10000) * 2 * R + t * 18 * (1 + (k % 3) * 0.3)) % (2 * R);
+          g.fillRect(x, y, 1.2, 1.2);
+        }
+      } else {
+        g.strokeStyle = 'rgba(170,190,230,0.45)';
+        g.lineWidth = 0.6;
+        g.beginPath();
+        for (let k = 0; k < n; k++) {
+          const hx = hash(k * 2654435761 + f.id * 131);
+          const x = cx - R + (((hx % 10000) / 10000) * 2 * R + t * 20) % (2 * R);
+          const y = cy - R + ((((hx >> 7) % 10000) / 10000) * 2 * R + t * 260) % (2 * R);
+          g.moveTo(x, y);
+          g.lineTo(x - 1, y + 4);
+        }
+        g.stroke();
+      }
+      g.restore();
+    }
+  }
+
   drawWeather(g, W, H) {
     const { env } = this.sim;
     const w = WEATHER[env.weather];
     const t = this.time;
-    if (w.rain > 0 && !w.snow) {
+    // once fronts carry the rain, it is drawn where it falls (drawFronts), not over the whole screen
+    const local = frontsActive(this.sim) && !env.forced;
+    if (w.rain > 0 && !w.snow && !local) {
       g.strokeStyle = 'rgba(170,190,230,0.35)';
       g.lineWidth = 1 * this.dpr;
       g.beginPath();
@@ -1716,7 +1770,7 @@ export class Renderer {
       }
       g.stroke();
     }
-    if (w.snow) {
+    if (w.snow && !local) {
       g.fillStyle = 'rgba(255,255,255,0.8)';
       const n = Math.floor(300 * w.rain);
       for (let k = 0; k < n; k++) {

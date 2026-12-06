@@ -125,6 +125,10 @@ browsers block ES modules on `file://`.)
   quarryman who has dug enough clay by the river, a fisher who hung her catch too near the fire,
   a forager stained red by the berries: each may stumble on a craft. Pottery, smoking, dyes,
   herb lore and, on the coast, shell trinkets. The chronicle names who found it.
+- **Weather that travels**: rain and storms roll in from the edge of the world as fronts, drift
+  across the land and pass over the colony, or miss it. Only the fields beneath a front are
+  watered, lightning strikes only under storms, and a storm seen building on the horizon sends
+  the settlers hurrying to bring the harvest in.
 - **Map editor**: paint a land of your own in the Maps menu, with rivers, forests, hills and
   iron, and mark where the settlers land. Play it, download it, or share it in a world code.
 - **Mods, scenarios and world codes**: the Mods menu installs JSON mods that add or change

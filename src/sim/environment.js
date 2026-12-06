@@ -6,6 +6,7 @@ import { CROP_IDS, DIRS4 } from './world.js';
 import { wonderEffects } from './wonders.js';
 import { damage } from './pawn.js';
 import { spoilFactor } from './crafts.js';
+import { frontsActive, rainAt, frontLightning } from './fronts.js';
 
 export const WEATHER = {
   clear: { name: 'Clear', rain: 0, temp: 1, mood: 0 },
@@ -67,8 +68,11 @@ export function addCondition(sim, type, hours) {
   if (type === 'heatwave') sim.env.conditions = sim.env.conditions.filter((c) => c.type !== 'coldsnap');
 }
 
-export function setWeather(sim, type, hours) {
+/** Set the weather over the colony. `fromSky` is the ordinary weather (fronts and the dry
+ * rolls); anything else (a power, an event) covers the whole map until it passes. */
+export function setWeather(sim, type, hours, fromSky = false) {
   const env = sim.env;
+  env.forced = !fromSky;
   if (sim.env.temperature < 0 && type === 'rain') type = 'snow';
   if (sim.env.temperature < 0 && type === 'storm') type = 'blizzard';
   if (sim.env.temperature > 2 && type === 'snow') type = 'rain';
@@ -99,11 +103,12 @@ export function tickEnvironment(sim) {
     const weights = { ...WEATHER_WEIGHTS[sim.season] };
     const wet = biomeOf(sim).rain;
     if (wet !== 1) for (const k in weights) if (WEATHER[k].rain > 0) weights[k] *= wet;
-    if (hasCondition(sim, 'drought')) {
+    // once fronts carry the rain, the sky between them is only clear, overcast or foggy
+    if (hasCondition(sim, 'drought') || frontsActive(sim)) {
       for (const k in weights) if (WEATHER[k].rain > 0) weights[k] = 0;
     }
     const type = rng.weighted(Object.keys(weights), (k) => weights[k]) ?? 'clear';
-    setWeather(sim, type, rng.int(4, 16));
+    setWeather(sim, type, rng.int(4, 16), true);
   }
   if (sim.tick % 10 === 0) {
     env.temperature = computeTemperature(sim);
@@ -122,7 +127,9 @@ export function tickEnvironment(sim) {
   if (w.snow) world.snowLevel = Math.min(1, world.snowLevel + 0.0004 * (env.weather === 'blizzard' ? 2 : 1));
   else if (env.temperature > 0) world.snowLevel = Math.max(0, world.snowLevel - 0.0003 * Math.min(4, env.temperature / 3 + 0.5));
   // lightning
-  if (w.lightning && rng.chance(0.0035)) {
+  const fronts = frontsActive(sim) && !env.forced;
+  if (fronts) frontLightning(sim);
+  else if (w.lightning && rng.chance(0.0035)) {
     const x = rng.int(0, world.w - 1), y = rng.int(0, world.h - 1);
     sim.lightning(x, y, false);
   }
@@ -146,6 +153,7 @@ function growPlants(sim) {
   const frost = temp < -2;
   const hardFrost = temp < -12;
   const wells = sim.world.buildingsOf('well').some((b) => b.built);
+  const local = frontsActive(sim) && !env.forced;
   let frostKilled = 0;
   for (const i of sim.farmTiles) {
     if (world.plant[i] !== P.CROP) continue;
@@ -168,7 +176,8 @@ function growPlants(sim) {
     const wet = world.irrigated[i];
     const drought = droughtOn ? (wet ? 1 : crop.dry ? 0.85 : wells ? 0.75 : 0.3) : 1;
     const tf = hardy ? hardyF : crop.dry && temp > 36 ? 1 : tempF;
-    world.growth[i] = Math.min(1, world.growth[i] + (10 * fert * tf * (1 + rain * 0.25) * fertile * drought * bless * (wet ? 1.15 : 1)) / (crop.days * TICKS_PER_DAY));
+    const r = local ? rainAt(sim, i) : rain;
+    world.growth[i] = Math.min(1, world.growth[i] + (10 * fert * tf * (1 + r * 0.25) * fertile * drought * bless * (wet ? 1.15 : 1)) / (crop.days * TICKS_PER_DAY));
   }
   if (frostKilled > 3 && sim.tick - (sim.lastFrostLog ?? -1e9) > TICKS_PER_DAY) {
     sim.lastFrostLog = sim.tick;
@@ -250,6 +259,7 @@ function tickFires(sim) {
   const rain = WEATHER[env.weather].rain;
   const dry = hasCondition(sim, 'drought') || hasCondition(sim, 'heatwave') ? 1.8 : 1;
   const snow = world.snowLevel;
+  const local = frontsActive(sim) && !env.forced;
   const next = [];
   const spread = [];
   for (const i of env.fires) {
@@ -259,7 +269,8 @@ function tickFires(sim) {
     }
     const fuel = fuelAt(world, i);
     world.fire[i] += fuel > 0 ? 0.06 : -0.15;
-    world.fire[i] -= rain * 0.12 + snow * 0.05;
+    const r = local ? rainAt(sim, i) : rain;
+    world.fire[i] -= r * 0.12 + snow * 0.05;
     world.fire[i] = Math.min(1.5, world.fire[i]);
     // consume fuel
     if (world.fire[i] > 0.6) {
@@ -296,7 +307,7 @@ function tickFires(sim) {
         const fuel2 = fuelAt(world, j);
         if (fuel2 <= 0) continue;
         const windBias = dx === env.wind.x && dy === env.wind.y ? 2 : dx === -env.wind.x && dy === -env.wind.y ? 0.4 : 1;
-        const p = 0.035 * world.fire[i] * fuel2 * windBias * dry * (1 - rain * 0.8) * (1 - snow * 0.7);
+        const p = 0.035 * world.fire[i] * fuel2 * windBias * dry * (1 - r * 0.8) * (1 - snow * 0.7);
         if (rng.chance(p)) spread.push(j);
       }
     } else {

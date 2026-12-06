@@ -217,6 +217,22 @@ await step('crafts', async () => {
   const txt = await page.locator('#tab-colony').innerText();
   if (!/crafts found/i.test(txt) || !/pottery/i.test(txt)) throw new Error('no Crafts section in the Colony tab');
 });
+await step('weather fronts', async () => {
+  // a storm drifts over the colony and a rain front lies to the west
+  await page.evaluate(() => {
+    const sim = window.game.sim;
+    const c = sim.world.center;
+    sim.tick = Math.max(sim.tick, 14 * 1440);
+    sim.env.forced = false;
+    sim.fronts.list = [
+      { id: 901, type: 'storm', x: c.x + 4, y: c.y, r: 14, vx: 1.5, vy: 0, strength: 1, born: sim.tick },
+      { id: 902, type: 'rain', x: c.x - 34, y: c.y + 6, r: 12, vx: 2, vy: 0, strength: 0.9, born: sim.tick },
+    ];
+  });
+  await page.waitForTimeout(1200);
+  const w = await page.locator('#weather').innerText();
+  if (!w) throw new Error('no weather readout');
+});
 await step('travellers and the map editor', async () => {
   // a band of travellers camps nearby, and the Colony tab offers them a dream
   await page.evaluate(async () => {

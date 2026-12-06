@@ -981,8 +981,11 @@ No road is placed by a planner: feet wear them in, and kin walk them home.
   - From day 13 (a season of feet), a tile with `wear ≥ 14` (about 1.4 steps a day) becomes a
     trodden path (`world.path = 1`), unless it is water, a field or under a building. Below 5
     it grows back. The first path gets a chronicle line.
-  - `moveCost` is ×0.75 on a path and ×0.55 on a paved road, gated on `world.pathCount`. That
-    lowers both A* costs and walking time (`moveDur`).
+  - `moveCost(i, mover)` is ×0.75 on a path and ×0.55 on a paved road, gated on
+    `world.pathCount`. That lowers both A* costs and walking time (`moveDur`).
+  - The discount is only for friendly movers (colony, traders, visitors, allies and nomads).
+    When raiders and wolves were sped up too, tundra lost about 0.9 settlers on average over
+    80 seeds (7.45 against 8.38), with more deaths by blood loss. Friendly-only gives 8.34.
   - By day 40, colonies have 30–80 path tiles.
 - **Paving** (`jobPave`):
   - With masonry and at least 20 stone, the 12 busiest unpaved path tiles become candidates.
@@ -1003,6 +1006,22 @@ No road is placed by a planner: feet wear them in, and kin walk them home.
     get "Kin came home to visit" (+10 for 3 days). Everyone else gets "News from a daughter
     village" (+3 for 1 day). The chronicle names who embraced whom.
   - Daughter villages need about 24 settlers, so kin caravans are a late-game event.
+- **Balance**: 40 seeds × 40 days, settlers at day 40 on main → this phase:
+
+  | Land | Settlers |
+  | --- | --- |
+  | Temperate | 8.93 → 7.95 |
+  | Tundra | 7.83 → 7.63 (8.38 → 8.34 over 80 seeds) |
+  | Arid | 7.38 → 7.70 |
+  | Marsh | 9.10 → 8.18 |
+  | Coast | 8.23 → 9.78 |
+  | All | 8.29 → 8.25 |
+
+  Everything after day 13 diverges, so differences in single lands are mostly noise.
+  Temperate and marsh both fell by about 0.9: re-measure them with more seeds in Phase 18.
+- **Rival test**: `the storyteller may send a rival from the second year` now tries 8 colonies
+  instead of 4. The rival is a random storyteller event, and with paths the original four
+  seeds happened to draw none.
 - **Achievement**: All Roads (40 paved tiles), 31 in all.
 - **UI**:
   - Trodden earth and laid flat stones in the terrain layer (`drawTerrainTile`, redrawn via
@@ -1013,7 +1032,7 @@ No road is placed by a planner: feet wear them in, and kin walk them home.
   main exactly.
 - **Saves**: `world.wear`, `world.path` and `sim.roads` are saved. `pathCount` is recounted
   on load.
-- **Tests**: `tests/roads.test.js` has 3 tests, 119 in all.
+- **Tests**: `tests/roads.test.js` has 3 tests, 119 in all. A raider gets no path discount.
   - Wear and path forming and growing back.
   - Paving from the stores outward, with saves.
   - A kin caravan and a reunion.

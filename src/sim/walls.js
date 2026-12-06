@@ -8,7 +8,7 @@
 import { BUILDINGS, TERRAIN, TICKS_PER_DAY } from './defs.js';
 import { addDeed } from './legacy.js';
 
-const MIN_R = 7, MAX_R = 16;
+const MIN_R = 7, MAX_R = 13;
 const AT_ONCE = 2; // segments under construction at any time
 
 export function makeDefence() {
@@ -48,7 +48,7 @@ export function planRing(sim) {
   }
   // the ring must close inside the known world
   const room = Math.min(c.x, c.y, world.w - 1 - c.x, world.h - 1 - c.y) - 1;
-  const want = Math.max(Math.min(MIN_R, room), Math.min(MAX_R, room, Math.ceil(reach) + 3));
+  const want = Math.max(Math.min(MIN_R, room), Math.min(MAX_R, room, Math.ceil(reach) + 2));
   // the line is walked out so it runs between the houses, not through them
   let ring = null, r = want, fewest = Infinity;
   for (const cand of [want, want + 1, want - 1, want + 2, want - 2]) {
@@ -136,6 +136,8 @@ export function planWalls(sim) {
   const { world } = sim;
   // only hands and wood the colony can spare: a hungry village leaves its wall half-built
   if ((sim.colony.foodDays ?? 0) < 5 || (sim.colony.pop ?? 0) < 4) return false;
+  // in harvest and winter the hands go to the fields and the woodpile, unless the stores are full
+  if (sim.season >= 2 && (sim.colony.foodDays ?? 0) < 20) return false;
   const sites = D.ring.filter((i) => segmentAt(world, i) && !segmentAt(world, i).built).length;
   if (sites >= AT_ONCE) return false;
   const inv = world.inventory;

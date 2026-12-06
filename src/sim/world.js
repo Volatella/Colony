@@ -7,6 +7,8 @@ export const DIRS4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 export const DIRS8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 export const CROP_IDS = [null, 'grain', 'herbs', 'cabbage', 'flax', 'millet'];
 
+const FRIENDS = new Set(['colony', 'traders', 'visitors', 'allies', 'nomads']);
+
 export class World {
   constructor(w, h) {
     this.w = w;
@@ -90,11 +92,12 @@ export class World {
   passable(i) {
     return TERRAIN[this.terrain[i]].passable;
   }
-  moveCost(i) {
+  moveCost(i, mover = null) {
     let c = TERRAIN[this.terrain[i]].cost;
     if (this.plant[i] === P.TREE) c += 0.5;
     if (this.snowLevel > 0.3 && this.terrain[i] > 1) c += this.snowLevel * 0.6;
-    if (this.pathCount && this.path[i]) c *= this.path[i] === 2 ? 0.55 : 0.75;
+    // the colony's own paths speed its own people, not raiders and wolves
+    if (this.pathCount && this.path[i] && mover && FRIENDS.has(mover.faction)) c *= this.path[i] === 2 ? 0.55 : 0.75;
     if (this.flooded.size && this.flooded.has(i)) c += 2;
     return c;
   }

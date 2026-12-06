@@ -42,7 +42,8 @@ test('feet wear a path after the first season; unused, it grows back', () => {
   assert.ok(sim.chronicle.some((e) => /worn the first paths/.test(e.text)));
   // a path is quicker to walk
   const before = TERRAIN[world.terrain[i]].cost;
-  assert.ok(world.moveCost(i) < before);
+  assert.ok(world.moveCost(i, world.colonists()[0]) < before);
+  assert.equal(world.moveCost(i, { faction: 'raiders' }), before);
   // a little traffic keeps it, none lets the grass back
   for (let d = 0; d < 40 && world.path[i]; d++) dailyRoads(sim);
   assert.equal(world.path[i], 0);
@@ -89,7 +90,7 @@ test('in the age of masonry idle hands pave the busiest path, starting by the st
   job.toils[1].done();
   assert.equal(world.path[near], 2);
   assert.equal(world.inventory.stone, 99);
-  assert.ok(world.moveCost(near) < TERRAIN[world.terrain[near]].cost * 0.6);
+  assert.ok(world.moveCost(near, p) < TERRAIN[world.terrain[near]].cost * 0.6);
   assert.ok(sim.chronicle.some((e) => /first flat stones/.test(e.text)));
   // a paved road does not grow over
   for (let d = 0; d < 40; d++) dailyRoads(sim);

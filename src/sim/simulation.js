@@ -336,7 +336,7 @@ export class Simulation {
     p.x = nx; p.y = ny;
     p.moveT = 0;
     // a boat under oar is about as quick as walking on open ground
-    p.moveDur = Math.max(1, Math.round((3 * (sailing ? 1.1 : world.moveCost(next)) * diag) / speed));
+    p.moveDur = Math.max(1, Math.round((3 * (sailing ? 1.1 : world.moveCost(next, p)) * diag) / speed));
   }
 
   endJob(p, reason) {

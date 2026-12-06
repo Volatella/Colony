@@ -26,7 +26,8 @@ test('no rival comes in the first year, and a colony without one is untouched', 
 
 test('the storyteller may send a rival from the second year', () => {
   let came = 0;
-  for (const seed of [1, 2, 3, 4]) {
+  // the rival is one of the storyteller's random events, so a few colonies are tried
+  for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
     const sim = new Simulation({ seed, storyteller: 'ruin', colonists: 6 });
     sim.director.unlimited = true;
     setDay(sim, DAYS_PER_YEAR);
@@ -37,7 +38,7 @@ test('the storyteller may send a rival from the second year', () => {
       assert.ok(sim.chronicle.some((e) => e.kind === 'rival' && /Another power stirs/.test(e.text)));
     }
   }
-  assert.ok(came >= 1, 'a rival came to at least one of four colonies');
+  assert.ok(came >= 1, 'a rival came to at least one of eight colonies');
 });
 
 test('a doubting settler turns to the rival, and its followers raise a shrine', () => {

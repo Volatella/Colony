@@ -19,6 +19,7 @@ import { mapsBody, bindMaps } from './mapeditor.js';
 import { inviteBand } from '../sim/nomads.js';
 import { ringStatus } from '../sim/walls.js';
 import { CRAFTS } from '../sim/crafts.js';
+import { frontNews } from '../sim/fronts.js';
 import { swayCouncil } from '../sim/council.js';
 import { inspireWonder } from '../sim/wonders.js';
 import { dedicateTemple } from '../sim/lore.js';
@@ -344,7 +345,8 @@ export class UI {
     $('#colony-name').textContent = sim.colonyName;
     $('#clock').textContent = sim.dateString();
     const w = WEATHER[sim.env.weather];
-    $('#weather').textContent = `${w.name} · ${Math.round(sim.env.temperature)}°C`;
+    const near = frontNews(sim);
+    $('#weather').textContent = `${w.name} · ${Math.round(sim.env.temperature)}°C${near ? ` · ${near}` : ''}`;
     $('#conditions').innerHTML = sim.env.conditions.map((c) => `<span class="chip" data-tip="${esc(CONDITIONS[c.type].desc)}">${esc(CONDITIONS[c.type].name)}</span>`).join('');
     const d = sim.director;
     $('#favor .fill').style.width = `${d.unlimited ? 100 : (100 * d.favor) / d.maxFavor}%`;

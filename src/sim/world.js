@@ -7,6 +7,8 @@ export const DIRS4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 export const DIRS8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 export const CROP_IDS = [null, 'grain', 'herbs', 'cabbage', 'flax', 'millet'];
 
+const FRIENDS = new Set(['colony', 'traders', 'visitors', 'allies', 'nomads']);
+
 export class World {
   constructor(w, h) {
     this.w = w;
@@ -37,7 +39,10 @@ export class World {
     this.flooded = new Map(); // tile index -> tick the flood water recedes
     this.ruins = []; // { id, x, y, explored, style } — 2x2 remains of an older age
     this.ruinTiles = new Set();
-    this.foot = new Uint16Array(n); // how often settlers have walked each tile (where gates go)
+    this.foot = new Uint16Array(n); // settlers' steps on each tile since the last daily roll (see roads.js)
+    this.wear = new Float32Array(n); // footfall worn into the ground, fading daily
+    this.path = new Uint8Array(n); // 1 = a trodden path, 2 = a paved road
+    this.pathCount = 0;
     this.wall = new Uint8Array(n); // 1 = a finished wall, 2 = a finished gate (derived from buildings)
     this.wallCount = 0;
     this.ringTiles = new Set(); // tiles kept clear for the colony's planned wall
@@ -87,10 +92,12 @@ export class World {
   passable(i) {
     return TERRAIN[this.terrain[i]].passable;
   }
-  moveCost(i) {
+  moveCost(i, mover = null) {
     let c = TERRAIN[this.terrain[i]].cost;
     if (this.plant[i] === P.TREE) c += 0.5;
     if (this.snowLevel > 0.3 && this.terrain[i] > 1) c += this.snowLevel * 0.6;
+    // the colony's own paths speed its own people, not raiders and wolves
+    if (this.pathCount && this.path[i] && mover && FRIENDS.has(mover.faction)) c *= this.path[i] === 2 ? 0.55 : 0.75;
     if (this.flooded.size && this.flooded.has(i)) c += 2;
     return c;
   }

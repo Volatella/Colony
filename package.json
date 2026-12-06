@@ -1,6 +1,6 @@
 {
   "name": "providence",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "A colony simulation where you play the Director: an unseen power over weather, fortune and ruin.",
   "type": "module",
   "private": true,

@@ -140,7 +140,7 @@ export function findPath(world, start, opts) {
       const ni = ny * w + nx;
       if (!pass(ni) || closed[ni] === gen) continue;
       if (dx && dy && (!pass(cy * w + nx) || !pass(ny * w + cx))) continue;
-      let step = (water ? 1 : world.moveCost(ni)) * (dx && dy ? 1.41 : 1);
+      let step = (water ? 1 : world.moveCost(ni, mover)) * (dx && dy ? 1.41 : 1);
       if (opts.avoid) step += opts.avoid(ni);
       const ng = g[cur] + step;
       if (stamp[ni] !== gen || ng < g[ni]) {

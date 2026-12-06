@@ -15,6 +15,7 @@ import { jobBuildBoat } from './seas.js';
 import { tornadoNear, ratsFeed } from './catastrophes.js';
 import { gatheringCalls, jobAttend, isRestDay, hasCommandment, wantsToDesecrate, jobDesecrate } from './society.js';
 import { siegeJob } from './walls.js';
+import { jobPave } from './roads.js';
 
 export function isHostileTo(a, b) {
   if (a.dead || b.dead || a.id === b.id) return false;
@@ -173,6 +174,11 @@ export function chooseColonistJob(sim, p) {
   }
   if (p.needs.joy < 0.7 || sim.rng.chance(0.3)) {
     const j = (p.faith > 55 && sim.rng.chance(0.5) && jobPray(sim, p)) || jobRelax(sim, p);
+    if (j) return j;
+  }
+  // with nothing else to do, lay stones on the busiest path
+  if (sim.roads?.pave.length) {
+    const j = jobPave(sim, p, { makeJob, DONE });
     if (j) return j;
   }
   return jobWander(sim, p, 6, 'Idling');

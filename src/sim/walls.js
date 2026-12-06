@@ -79,7 +79,7 @@ export function planRing(sim) {
       return Math.floor(((a + Math.PI * 1.25) % (Math.PI * 2)) / (Math.PI / 2)) === q;
     });
     if (!arc.length) continue;
-    const best = [...arc].sort((a, b) => world.foot[b] - world.foot[a] || a - b)[0];
+    const best = [...arc].sort((a, b) => world.wear[b] + world.foot[b] - world.wear[a] - world.foot[a] || a - b)[0];
     gates.push(best);
   }
   Object.assign(D, { ring, gates, r, cx: c.x, cy: c.y });

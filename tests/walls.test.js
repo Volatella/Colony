@@ -55,7 +55,7 @@ test('the planner lays gates first, a few stakes at a time', () => {
   sim.colony.pop = 8;
   assert.ok(planWalls(sim));
   const st = ringStatus(sim);
-  assert.ok(st.rising > 0 && st.rising <= 3);
+  assert.ok(st.rising > 0 && st.rising <= 2);
   const sites = [...sim.world.buildings.values()].filter((b) => !b.built && (b.type === 'gate' || b.type === 'palisade'));
   assert.ok(sites.every((b) => b.type === 'gate'), 'gates come first');
   // a hungry village leaves its wall alone

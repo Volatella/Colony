@@ -9,7 +9,7 @@ import { BUILDINGS, TERRAIN, TICKS_PER_DAY } from './defs.js';
 import { addDeed } from './legacy.js';
 
 const MIN_R = 7, MAX_R = 16;
-const AT_ONCE = 3; // segments under construction at any time
+const AT_ONCE = 2; // segments under construction at any time
 
 export function makeDefence() {
   return { want: null, reason: null, ring: [], gates: [], r: 0, cx: 0, cy: 0, breaches: 0, held: 0, upgraded: 0 };
@@ -135,7 +135,7 @@ export function planWalls(sim) {
   if (!D?.want || !D.ring.length) return false;
   const { world } = sim;
   // only hands and wood the colony can spare: a hungry village leaves its wall half-built
-  if ((sim.colony.foodDays ?? 0) < 3 || (sim.colony.pop ?? 0) < 4) return false;
+  if ((sim.colony.foodDays ?? 0) < 5 || (sim.colony.pop ?? 0) < 4) return false;
   const sites = D.ring.filter((i) => segmentAt(world, i) && !segmentAt(world, i).built).length;
   if (sites >= AT_ONCE) return false;
   const inv = world.inventory;

@@ -34,6 +34,7 @@ import { makeDomains, makeGoal, SCENARIOS, favorCap, hourlyDirector } from './di
 import { applyMods, registerScenario } from './mods.js';
 import { makeLore, hourlyLore, dailyLore, recordSlaying, loreMood } from './lore.js';
 import { makeCouncil, dailyCouncil, feudMood } from './council.js';
+import { hourlyRival, dailyRival, rivalMood, arrive } from './rival.js';
 import { onWonderBuilt, dailyWonders } from './wonders.js';
 
 const DISEASES = {
@@ -80,6 +81,8 @@ export class Simulation {
     this.seas = makeSeas();
     this.lore = makeLore();
     this.council = makeCouncil();
+    this.rival = null;
+    this.rivalActing = false;
     this.onBeastSlain = (a) => {
       beastSlain(this, a);
       if (a.species === 'leviathan') {
@@ -176,6 +179,17 @@ export class Simulation {
     }
     for (const p of cols) register(this, p);
     electLeader(this);
+    if (scenario.rival) {
+      arrive(this, scenario.rival === true ? null : scenario.rival);
+      // two of the founders already listen for the other voice
+      for (const p of cols.filter((c) => !c.child).slice(-2)) {
+        p.rivalFaith = 60;
+        p.faith = Math.min(p.faith, 25);
+        p.cultist = true;
+      }
+      this.society.cultName = this.rival.name;
+      this.society.cultFounded = this.tick;
+    }
     const land = { temperate: 'a land of deep forests', tundra: 'a cold, wind-scoured tundra', arid: 'a sun-baked steppe', marsh: 'a wet and misty fenland', coast: 'a windswept sea coast' }[this.options.biome] ?? biome.land ?? `${an(biome.name.toLowerCase())}`;
     this.log(`${cols.length} settlers arrive in ${land} and name their camp ${this.colonyName}.`, 'info');
     this.log('You are the Director. They cannot see you — but they will feel you.', 'divine');
@@ -193,6 +207,13 @@ export class Simulation {
   }
 
   log(text, kind = 'info', ref = null) {
+    if (this.rivalActing) {
+      // the deed is the other god's, whatever the power's own words say
+      const n = this.rival.name;
+      text = text.replace(/\bthe Director's\b/g, `${n}'s`).replace(/\bThe Director's\b/g, `${n[0].toUpperCase() + n.slice(1)}'s`)
+        .replace(/\bthe Director\b/g, n).replace(/\bThe Director\b/g, n[0].toUpperCase() + n.slice(1));
+      if (kind === 'divine') kind = 'rival';
+    }
     const entry = { tick: this.tick, date: this.dateString(), text, kind, ref };
     this.chronicle.push(entry);
     if (this.chronicle.length > 600) this.chronicle.shift();
@@ -386,6 +407,7 @@ export class Simulation {
     hourlySocial(this);
     hourlySociety(this);
     hourlyLore(this);
+    if (this.rival) hourlyRival(this);
     hourlyFactions(this);
     // favor
     const d = this.director;
@@ -524,6 +546,7 @@ export class Simulation {
     societyMood(this, p, add);
     loreMood(this, p, add);
     feudMood(this, p, add);
+    if (this.rival) rivalMood(this, p, add);
     for (const part of parts) m += part.v;
     p.moodParts = parts.sort((a, b) => a.v - b.v);
     p.moodTarget = Math.max(0, Math.min(100, m));
@@ -582,6 +605,7 @@ export class Simulation {
     dailyCouncil(this);
     dailyWonders(this);
     dailyLore(this);
+    if (this.rival) dailyRival(this);
     dailySeas(this);
     // manhunting rages burn out
     for (const a of world.pawns) {

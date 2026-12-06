@@ -216,7 +216,7 @@ function endGathering(sim) {
   const n = g.present.length;
   if (g.type === 'worship' || g.type === 'holyday') {
     const site = sim.world.buildings.get(g.site);
-    const mult = site ? (BUILDINGS[site.type].worshipMult ?? 1) * (site.myth ? 1.15 : 1) : 1;
+    const mult = site ? (BUILDINGS[site.type].worshipMult ?? 1) * (site.myth ? (sim.lore?.myths.find((m) => m.id === site.myth)?.kind === 'triumph' ? 1.3 : 1.15) : 1) : 1;
     const surge = Math.round((n * 3 + (hasCommandment(sim, 'devotion') ? n : 0)) * mult * (g.type === 'holyday' ? 1.5 : 1));
     sim.director.favor = Math.min(sim.director.maxFavor, sim.director.favor + surge);
     sim.log(n ? `The ${g.type === 'holyday' ? 'holy day' : 'worship'} ends. ${n} settler${n > 1 ? 's' : ''} prayed together; your Favor swells (+${surge}).` : 'No one came to worship.', n ? 'divine' : 'info');
@@ -300,6 +300,8 @@ function cultists(sim) {
 function foundCult(sim, p) {
   const soc = sim.society;
   soc.cultName = sim.rng.pick(CULT_NAMES);
+  // with a rival god in the land, the cult is its own
+  if (sim.rival && !sim.rival.departed) soc.cultName = sim.rival.name;
   soc.cultFounded = sim.tick;
   p.cultist = true;
   sim.log(`${p.first}, terrified of the Director, has founded ${soc.cultName} — a cult of the Adversary.`, 'bad', p.id);

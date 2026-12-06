@@ -100,6 +100,10 @@ export const BUILDINGS = {
     name: 'Shrine', w: 2, h: 2, cost: { stone: 30 }, work: 450, worship: true, worshipMult: 1, flammable: false,
     color: '#b8b0d8', roof: '#d8d0ff', light: 3, desc: 'Where settlers pray to the Director.',
   },
+  rivalshrine: {
+    name: 'Dark Shrine', w: 2, h: 2, cost: { stone: 20 }, work: 420, flammable: false, rival: true, light: 2,
+    color: '#4a3048', roof: '#6a2848', desc: 'Raised by the followers of a rival god. It feeds that god, and you can strike it down.',
+  },
   infirmary: {
     name: 'Infirmary', w: 3, h: 3, cost: { wood: 40, stone: 10 }, work: 500, beds: 3, medical: true,
     shelter: true, flammable: true, color: '#c8c0b0', roof: '#a03838', desc: 'Sick and wounded heal faster here.',

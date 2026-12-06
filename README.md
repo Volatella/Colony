@@ -99,6 +99,12 @@ browsers block ES modules on `file://`.)
   - Your great deeds become myths, told around the fire. They shape how each settler sees you,
     and you can dedicate a temple to one.
   - When a scenario is won, or after ten years, the chronicle closes with a scored epilogue.
+- **A rival god**: from the second year, another power may come to contend for the colony. It
+  is jealous, seductive or wrathful. It works its will with droughts, gifts, storms and plagues,
+  wins followers among the doubting, and its followers raise it a dark shrine. You can answer
+  each of its acts within the hour, at half the price, and everyone who sees the answer turns
+  back to you. You can also strike its shrine, and the council can vote to tear it down. Starved
+  of worship, it leaves. In the **Two Gods** scenario it is there from the first day.
 - **Mods, scenarios and world codes**: the Mods menu installs JSON mods that add or change
   items, crops, buildings, creatures, lands, traits, technologies and scenarios. It checks each
   mod and says exactly what is wrong with a broken one. Two examples ship in `mods/`: Orchards

@@ -130,6 +130,27 @@ await step('late game', async () => {
   await page.click('[data-action="epilogue-close"]');
   await page.keyboard.press('4');
 });
+await step('rival god', async () => {
+  // a rival comes and acts; the card offers an answer, and the Goals panel shows it
+  await page.evaluate(async () => {
+    const sim = window.game.sim;
+    const { arrive, rivalAct } = await import('./src/sim/rival.js');
+    window.game.ui.settings.eventCards = true;
+    arrive(sim, 'wrathful');
+    sim.rival.favor = 100;
+    rivalAct(sim, 'storm');
+  });
+  await page.waitForTimeout(400);
+  if (await page.locator('#event-card.rival [data-action="answer-rival"]').count() !== 1) throw new Error('no answer card for the rival');
+  await page.click('#event-card [data-action="answer-rival"]');
+  const answered = await page.evaluate(() => window.game.sim.rival.answered);
+  if (answered !== 1) throw new Error('the answer was not given');
+  await page.keyboard.press('g');
+  await page.waitForTimeout(300);
+  const txt = await page.locator('#tab-goals').innerText().catch(() => '');
+  if (!/acts answered/i.test(txt)) throw new Error('no rival panel in Goals');
+  await page.keyboard.press('4');
+});
 await step('world code', async () => {
   const code = await page.evaluate(() => import('./src/sim/share.js').then((m) => m.worldCodeOf(window.game.sim)));
   const before = await page.evaluate(() => [window.game.sim.colonyName, window.game.sim.options.scenarioDef?.name, window.game.sim.options.mods.length]);

@@ -253,3 +253,11 @@ label.range input { flex: 1; }
 .dialog.epilogue { max-width: 560px; }
 .dialog.epilogue p { line-height: 1.5; }
 .dialog.epilogue .grid2 { margin-top: 10px; }
+
+/* the rival god */
+:root { --rival: #b06aa0; }
+.log-entry.rival { color: #e0a8d4; }
+.toast.rival { border-color: var(--rival); color: #f4d0ec; }
+.rival { color: #e0a8d4; }
+#event-card.rival { border-top-color: var(--rival); box-shadow: 0 0 24px rgba(176, 106, 160, 0.35); }
+.proposal.rival { border-color: var(--rival); }

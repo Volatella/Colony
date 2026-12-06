@@ -64,6 +64,7 @@ happened before.
 | `src/sim/rival.js` | The rival god (`sim.rival`): `arrive`, tempers and acts (`rivalAct`, `sim.rivalActing` redirects `witness`), `answerRival`/`answerCost`, `strikeShrine`, `banShrine`, followers and the Dark Shrine, departure, faction faith, `hourlyRival`/`dailyRival`, `rivalMood`. |
 | `src/sim/nomads.js` | Nomad bands (`sim.nomads`): `spawnBand`, camp-finding, `chooseNomadJob`, trade, `welcome` and joining (`dailyNomads`, `hourlyNomads`), `inviteBand`, `nomadWitness`, `councilOnBand`, ash-enriched ground. |
 | `src/sim/maps.js` | Hand-drawn maps: run-length cell format (`packCells`/`unpackCells`), `BRUSHES`, `mapFromWorld`, `validateMap`, `applyMap` (used by `generateWorld`). |
+| `src/sim/walls.js` | Walls (`sim.defence`): `wallReason`/`wantWalls` (need felt), `planRing` (ring around the buildings, gates on the most-walked tiles), `planWalls` (planner hook: gates first, a few stakes at a time, stone upgrades), `batter` (breaches), `siegeJob` (raiders with no way in), `raidEnded` (a wall that held), `wallMood`. `world.wall`/`world.blocks(i, mover)` stop raiders and wild animals; `findPath` takes `mover`. |
 | `src/sim/share.js` | World codes: `encodeWorld`/`decodeWorld` (`PRV1.` + base64url JSON of seed, land, settlers, scenario — a custom one whole — a drawn map, storyteller and mod fingerprints), `worldCodeOf(sim)`. |
 | `src/sim/director.js` | Director progression: domain XP and power tiers (`POWER_TIER`, `lockReason`), faith milestones, temples (`bestTemple`, `favorCap`), scenarios and goals (`SCENARIOS`, `checkGoal`, `goalProgress`), achievements (`ACHIEVEMENTS`). |
 | `src/sim/combat.js` | Melee and ranged attacks (bows, thrown spears), barricade cover, watchtower volleys. |
@@ -109,7 +110,8 @@ Visual-only events go in `sim.effects`; narrative goes through `sim.log(text, ki
 | 13 | Late game: wonders, a council of houses, festivals and holy days, the colony's myths | ✅ Done |
 | 14 | A rival god: a second Director with its own followers, contested faith and miracles | ✅ Done |
 | 15 | Migration & the map editor: nomad bands, a hand-drawn world, wolves that remember | ✅ Done |
-| 16 | Walls that grow from need: palisades, gates, stone walls, sieges | ⏳ Next |
+| 16 | Walls that grow from need: palisades, gates, stone walls, sieges | ✅ Done |
+| 17 | Daughter villages & trade roads: paths worn into roads, caravans between the colony's own villages | ⏳ Next |
 
 ### Phase 3 summary (`src/sim/society.js`)
 
@@ -860,7 +862,7 @@ Visual-only events go in `sim.effects`; narrative goes through `sim.log(text, ki
   - In marsh seeds 11–30, starving wolves stalked settlers 22 times (29 on main), and raids
     were 103 against 97. The extra deaths come from how raids happened to play out, not from
     the wolves.
-  - Tundra is worth re-measuring when Phase 16 changes raids.
+  - Tundra was re-measured in Phase 16 (see there).
 - **Achievement**: Open Hearth (a band settles), 30 in all.
 - **Tests**: `tests/nomads.test.js` has 7 tests, 108 in all.
   - Year-2 arrival, a camp by water, moving on, and the soil left behind.
@@ -874,6 +876,95 @@ Visual-only events go in `sim.effects`; narrative goes through `sim.log(text, ki
   under New world and begins it.
 - **Not done** (from the plan): placing ruins and herds in the editor (ruins and wildlife are
   still procedural), and maps as a mod table (maps travel as files and world codes instead).
+
+### Phase 16 summary (`src/sim/walls.js`)
+
+Walls grow from need, as the design principle asks. A colony that has known only peace never
+builds one.
+
+- **The resolve** (`wallReason`, `wantWalls`, run from `dailyWalls`):
+  - Triggers: one settler killed by raiders or wolves (`stats.slainByFoes`, counted in `kill`
+    only when the cause is blood loss or wounds and `lastHitBy` was a raider or wild
+    predator), two raids, or two head of livestock lost to wolves (`stats.livestockLost`).
+  - The council can also propose `buildWalls` after one raid or one lost animal. Cowards,
+    fearful and industrious settlers lean for it; the brave and the lazy lean against.
+- **The ring** (`planRing`):
+  - A circle 2 tiles beyond the outermost building, radius 7–13, kept inside the map.
+  - Up to 5 radii are tried, and the one that runs through the fewest houses is kept. A house
+    left on the line serves as wall: `syncWalls` marks it like a gate (settlers pass, raiders
+    do not).
+  - Stakes go into shallows and marsh too; only rock and deep water are skipped (they block
+    already).
+  - Tiles are ordered by angle from `sim.lastRaidFrom`, so the side the trouble came from is
+    walled first.
+  - One gate per quarter, on the most-walked tile. `world.foot` counts colonists' steps in
+    `beginStep`.
+  - Ring tiles are not `buildable`, so nothing new is built on the line.
+- **Building it** (`planWalls`, a planner hook after modded buildings, before barricades):
+  - It waits for at least 4 settlers and 5 days of food. In autumn and winter it needs 20
+    days of food, so harvest hands stay in the fields (this was the fix for a famine in early
+    balance runs).
+  - At most 2 segments rise at once. Gates come first (12 wood); then palisades (8 wood each,
+    while wood ≥ 40). Wall sites have priority 8 and gates 6, after food and homes.
+  - A breach is just a gap, so it is staked again by the same loop.
+  - With masonry and 40 stone, once the ring is whole, the most-hit palisade is pulled down and
+    rebuilt as a `stonewall` (10 stone, takes ×0.3 damage, does not burn).
+- **Movement**:
+  - `world.wall` holds 1 for a wall and 2 for a gate, rebuilt by `syncWalls()`, with a
+    `wallCount` gate.
+  - `world.blocks(i, mover)`: walls block everyone; gates block raiders who aren't retreating
+    and untamed animals.
+  - `findPath` takes `opts.mover`, and `beginStep` checks `blocks` when walls exist. Jobs pass
+    `mover: p`.
+  - A manhunter that can't reach its prey remembers it for 600 ticks.
+- **Sieges** (`siegeJob`, called from `chooseRaiderJob` when walls exist):
+  - Every 90 ticks a raider checks for a path to the centre. With no way in, it hacks at the
+    nearest finished segment (gates favoured, stone avoided) for up to 300 ticks: 0.25 hp a
+    tick with a weapon, 0.15 without. There is a 10% chance it sets a palisade alight.
+  - `batter` counts `b.hits` and `raid.wallHits`. At 0 hp the segment is destroyed, the
+    chronicle names who broke it, and `defence.breaches` goes up.
+  - Raiders no longer pick wall segments for their random "wrecking" job.
+- **Consequences**:
+  - When a raid ends after hacking at a wall that held, `raidEnded` gives every adult a deed,
+    adds a chronicle line, and records the myth "The Night the Wall Held" once.
+  - `wallMood`: "Safe behind the walls" (+3) when afraid, otherwise "Proud of our wall" (+2)
+    for 10 days after the ring closes. The closing gets its own chronicle line.
+- **UI**:
+  - Renderer: stakes, plank gates and coursed stone that join up with their neighbours, with
+    cracks at 25% and 60% damage.
+  - The World tab's Defences section shows the ring (% raised, rising, gates, stone, why,
+    breaches, times it held).
+  - The inspector explains gates and shows hits.
+- **Determinism**: everything is gated on `defence.want`. In 14 of the 15 fingerprint games
+  results match main exactly. The 15th (temperate seed 1) has two raids by day 11, so its
+  walls begin, as intended.
+- **Balance**: 40 seeds × 40 days, settlers at day 40 on main → this phase, with deaths by
+  blood loss (BL) and starvation (st):
+
+  | Land | Settlers | BL | st |
+  | --- | --- | --- | --- |
+  | Temperate | 8.25 → 8.93 | 57 → 56 | 11 → 13 |
+  | Tundra | 7.65 → 7.83 | 75 → 64 | 15 → 30 |
+  | Arid | 7.70 → 7.38 | 68 → 71 | 29 → 32 |
+  | Marsh | 8.38 → 9.10 | 75 → 62 | 19 → 13 |
+  | Coast | 9.03 → 8.23 | 56 → 72 | 22 → 29 |
+  | All | 8.20 → 8.29 | 331 → 325 | 96 → 117 |
+
+  Coast's drop and tundra's starvation are worth watching. In tundra and on the coast, the
+  ring's wood and the long trips through the gates to fishing grounds may cost food.
+- **Tests**: `tests/walls.test.js` has 8 tests, 116 in all.
+  - A peaceful colony builds no wall.
+  - The resolve, and the ring starting on the raid side.
+  - Gates come first, and a hungry colony builds nothing.
+  - Gates let settlers through and keep raiders out.
+  - A breach, and its rebuilding.
+  - Stone takes less damage, and the stone upgrade.
+  - The myth.
+  - Saves.
+- **Smoke**: resolves on a wall, raises a third of the ring in mixed, damaged segments, and
+  checks the World tab.
+- **Not done** (from the plan): defenders standing on the wall (cover exists only next to a
+  segment) and fire arrows.
 
 ### Known issues / balance notes
 
@@ -911,53 +1002,48 @@ Visual-only events go in `sim.effects`; narrative goes through `sim.log(text, ki
   `restoreSimRules`). Never run two differently-modded simulations side by side in one page or
   test.
 
-## Next phase: 16 — Walls that grow from need
+## Next phase: 17 — Daughter villages & trade roads
 
-The owner asked for walls, with the standing priority above: they should feel unplanned,
-grown from what the colony has lived through. Wolves and raiders do the most harm, so this is
-also the biggest balance change since Phase 4. Gate the planner changes on the colony's own
-history (raids suffered, wolves at the pens), so a peaceful colony never builds a wall and the
-first 12 days of most games stay the same.
+Kept emergent, as the design principle asks: no road is placed by a planner. Roads are worn
+in by feet, and trade between the colony's own villages starts from need and kinship.
+Phase 16 added a per-tile footfall counter (`world.foot`, colonists only), and this phase
+builds on it.
 
-- **Palisade** (`wall` building, 1×1, wood, flammable): a new kind of building that blocks
-  movement (`world.passable` must treat it like rock for everyone but its builders' gates).
-  - Emergent siting: the planner traces a **ring** around the colony's built area, a few tiles
-    out, and lays segments a few at a time. It starts on the side raiders came from
-    (`sim.lastRaidFrom`) or where wolves took livestock. It is not built all at once.
-  - It is triggered by need: after the second raid, after a death by raiders or wolves, or by a
-    council proposal ("that we wall the village"). A colony that has known only peace does not
-    build one.
-  - Low on wood or busy farming, the colony leaves it half finished. Gaps are part of the story.
-- **Gates** (`gate`, 1×1): passable for settlers, traders, allies and nomads, closed to raiders
-  and hostile animals. At least one per side of the ring, placed where paths cross it (use the
-  most-walked tiles, which needs a light footfall counter on tiles).
-- **Stone walls** in the Bronze Age (masonry): the planner upgrades wooden segments to stone
-  one by one, starting with the most-attacked ones. Stone does not burn.
-- **Sieges and breaches**:
-  - Raiders with no path in attack the nearest wall or gate (`hp`; their damage depends on
-    their weapons). A breach becomes a gap, and the chronicle names who broke it.
-  - Defenders on the wall (next to a segment) get cover, like barricades.
-  - Fire arrows or a pyromaniac raider can set palisades alight.
-  - Wolves pace outside the walls and give up, but a manhunter can still leap a gap.
-- **Consequences that feed other systems**:
-  - Walls change paths, so farms and the woodcutters' trips outside cost time.
-  - A colony that walls itself in grows more fearful of the outside: a small mood thought
-    ("Behind our walls"), which faith may soften.
-  - A held wall becomes a deed for its defenders and a myth ("The Night the Wall Held").
-  - Rebuilding a breach is a council matter if wood is short.
-- **UI**: walls, gates, damage and breaches in the renderer, with cracked segments and
-  scaffolding. Wall segments are in the building inspector. The Colony tab has a "Defences"
-  section: ring progress, gates, breaches.
+- **Worn paths → roads**:
+  - Each day, footfall decays a little, and a tile walked more than a threshold becomes a
+    **path** (a new overlay, not a terrain change): drawn as trodden earth, with moveCost 0.7.
+  - In the Bronze Age, a path walked for a season is paved (stone, moveCost 0.5) by idle hands,
+    a few tiles at a time, starting next to the stores. Like walls, it is never finished all at
+    once.
+  - Paths through a wall ring line up with its gates (they were placed on worn tiles already).
+  - Peaceful games must stay identical for 12 days. Keep paths out of `rng` and only change
+    `moveCost` once the first path forms (gate it like `world.wallCount`).
+- **Daughter villages trade with their mother**:
+  - Phase 10 daughter villages are settlement factions (`daughter: true`). This phase gives them
+    a home on the map edge they left by (`exodus.dir`) and a **caravan** every 8–15 days: kin
+    carrying what they have plenty of (from their founders' skills), and asking for what the
+    colony has plenty of.
+  - Kin caravans walk the worn roads. Their visits raise the colony's mood ("News from
+    <village>") and let parted families meet. Through `legacy.js`, a parent whose child left
+    gets a thought.
+  - A raid on a caravan, a famine or a wedding between villages are possible stories. Keep
+    them to two or three hooks; the chronicle should make them read as news, not as quests.
+- **Consequences**:
+  - A road out to the edge is the way raiders come too: `sim.lastRaidFrom` already steers wall
+    building, so walls and roads meet at gates.
+  - The council can propose "that we pave the road to <village>" when trade is brisk.
+  - Achievement: All Roads (a paved road from the stores to the map edge).
+- **UI**: paths and paved roads in the renderer (under buildings, above terrain), a Roads line
+  in the World tab, caravans tagged in the cast list, and the daughter village's goods in the
+  World tab.
 - **Tests**:
-  - A peaceful colony builds no wall.
-  - After raids, a ring is begun on the raid side and grows over days.
-  - Gates let settlers through and stop raiders.
-  - Raiders breach a segment, and it is rebuilt.
-  - Stone upgrades.
+  - Footfall makes a path, and the path decays when unused.
+  - Paving starts in the Bronze Age.
+  - A daughter village sends a caravan that trades and leaves.
   - Saves.
   - The first 12 days of a peaceful game match main.
-- **Check**: run `npm test`, soak and smoke. Measure deaths by blood loss over 40 seeds in all
-  lands before and after; walls should cut raid deaths without making raids trivial.
+- **Check**: `npm test`, soak and smoke. Measure population over 40 seeds in all lands before
+  and after; roads should speed hauling slightly, not change the balance.
 
 ## Later phases (outline)
 
@@ -972,5 +1058,6 @@ first 12 days of most games stay the same.
 13. **Late game** — done.
 14. **A rival god** — done.
 15. **Migration & the map editor** — done.
-16. **Walls that grow from need** — see above.
-17. **Ideas**, kept emergent: trade routes between daughter villages, a second continent reached by sea, weather fronts that move across the map, and settlers who found new crafts from what they find.
+16. **Walls that grow from need** — done.
+17. **Daughter villages & trade roads** — see above.
+18. **Ideas**, kept emergent: a second continent reached by sea, weather fronts that move across the map, settlers who found new crafts from what they find, and fire arrows and siege ladders for raiders who meet a wall.

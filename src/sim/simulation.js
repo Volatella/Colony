@@ -38,6 +38,7 @@ import { hourlyRival, dailyRival, rivalMood, arrive } from './rival.js';
 import { makeNomads, hourlyNomads, dailyNomads, chooseNomadJob } from './nomads.js';
 import { onWonderBuilt, dailyWonders } from './wonders.js';
 import { validateMap } from './maps.js';
+import { makeDefence, dailyWalls, wallMood, raidEnded, onWallBuilt } from './walls.js';
 
 const DISEASES = {
   flu: { name: 'Flu', rate: 0.012, imm: 0.022, drain: 0.15, contagion: 0.02 },
@@ -85,6 +86,7 @@ export class Simulation {
     this.council = makeCouncil();
     this.rival = null;
     this.nomads = makeNomads();
+    this.defence = makeDefence();
     this.rivalActing = false;
     this.onBeastSlain = (a) => {
       beastSlain(this, a);
@@ -311,7 +313,7 @@ export class Simulation {
     const { world } = this;
     const next = p.path[0];
     const sailing = afloat(p);
-    if (!(sailing ? world.terrain[next] <= T.WATER : world.passable(next)) || (world.fire[next] > 0.4 && !p.job?.combat && p.job?.type !== 'firefight')) {
+    if (!(sailing ? world.terrain[next] <= T.WATER : world.passable(next) && !(world.wallCount && world.blocks(next, p))) || (world.fire[next] > 0.4 && !p.job?.combat && p.job?.type !== 'firefight')) {
       p.path = null;
       return;
     }
@@ -327,6 +329,7 @@ export class Simulation {
     }
     if (p.carrying) speed *= 0.6;
     if (p.job?.type === 'flee') speed *= 1.15;
+    if (p.faction === 'colony' && world.foot[next] < 65535) world.foot[next]++;
     p.px = p.x; p.py = p.y;
     p.x = nx; p.y = ny;
     p.moveT = 0;
@@ -552,6 +555,7 @@ export class Simulation {
     loreMood(this, p, add);
     feudMood(this, p, add);
     if (this.rival) rivalMood(this, p, add);
+    wallMood(this, p, add);
     for (const part of parts) m += part.v;
     p.moodParts = parts.sort((a, b) => a.v - b.v);
     p.moodTarget = Math.max(0, Math.min(100, m));
@@ -612,6 +616,7 @@ export class Simulation {
     dailyLore(this);
     if (this.rival) dailyRival(this);
     dailyNomads(this);
+    dailyWalls(this);
     dailySeas(this);
     // manhunting rages burn out
     for (const a of world.pawns) {
@@ -649,6 +654,7 @@ export class Simulation {
     if (b.type === 'grave') return;
     if (!silent) this.log(`The settlers completed ${an(def.name.toLowerCase())}.`, 'good');
     onWonderBuilt(this, b);
+    if (def.wall || def.gate) onWallBuilt(this, b);
     if (b.type === 'shrine') {
       const first = this.world.buildingsOf('shrine').length === 1;
       if (first) {
@@ -803,6 +809,7 @@ export class Simulation {
       }
       if (!active.length && !raid.over) {
         raid.over = true;
+        raidEnded(this, raid);
         const killed = members.filter((m) => m.dead).length;
         const f = factionById(this, raid.factionId);
         if (f && f.kind === 'settlement' && killed) changeAttitude(this, f, -3 * killed, `${killed} of their warriors died`);

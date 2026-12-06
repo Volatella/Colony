@@ -60,6 +60,7 @@ export function serialize(sim) {
     council: clone(sim.council),
     rival: clone(sim.rival),
     nomads: clone(sim.nomads),
+    defence: clone(sim.defence),
     artifacts: [...sim.artifacts],
     goal: clone(sim.goal),
     lastRaidFrom: sim.lastRaidFrom ?? null,
@@ -123,6 +124,7 @@ export function restoreInto(sim, json) {
   if (d.council) sim.council = d.council;
   sim.rival = d.rival ?? null;
   if (d.nomads) sim.nomads = d.nomads;
+  if (d.defence) sim.defence = d.defence;
   sim.artifacts = d.artifacts ?? [];
   if (d.goal) sim.goal = d.goal;
   if (!sim.director.domains) sim.director.domains = makeDomains();
@@ -179,5 +181,7 @@ export function restoreInto(sim, json) {
       if (!b) p.inBed = null;
     }
   }
+  sim.world.ringTiles = new Set(sim.defence?.ring ?? []);
+  sim.world.syncWalls();
   return sim;
 }

@@ -109,6 +109,13 @@ browsers block ES modules on `file://`.)
   their tents by the water. They trade, and they watch. A full larder, a feast while they are
   camped, a god they know, a miracle, a kind council vote or a dream from you may persuade them
   to stay. Otherwise they move on, and their old fires leave the ground richer.
+- **Walls that grow from need**: a colony that has known only peace never builds a wall. After
+  raiders come twice, after one of its own is killed by raiders or wolves, or when the council
+  votes for it, the settlers mark out a ring beyond their houses. They set gates where their
+  feet already wear paths and raise the palisade a few stakes at a time, starting on the side
+  the trouble came from. When they run short of wood or food, gaps are left. Raiders with no way
+  in hack at the wall, and a breach is staked again. In the Bronze Age the most battered
+  stretches are rebuilt in stone, and a wall that held becomes a tale.
 - **Map editor**: paint a land of your own in the Maps menu, with rivers, forests, hills and
   iron, and mark where the settlers land. Play it, download it, or share it in a world code.
 - **Mods, scenarios and world codes**: the Mods menu installs JSON mods that add or change

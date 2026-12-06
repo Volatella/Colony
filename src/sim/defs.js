@@ -116,6 +116,18 @@ export const BUILDINGS = {
     name: 'Barricade', w: 1, h: 1, cost: { wood: 6 }, work: 50, cover: true, flammable: true,
     color: '#7a5a30', desc: 'Sharpened stakes. Defenders beside it are much harder to hit.',
   },
+  palisade: {
+    name: 'Palisade', w: 1, h: 1, cost: { wood: 8 }, work: 90, wall: true, cover: true, flammable: true, defence: true,
+    color: '#6a4a28', desc: 'A wall of sharpened logs. It stops raiders and wild beasts; defenders behind it are hard to hit.',
+  },
+  gate: {
+    name: 'Gate', w: 1, h: 1, cost: { wood: 12 }, work: 140, gate: true, cover: true, flammable: true, defence: true,
+    color: '#8a6038', desc: 'Opens for the colony and its friends, and shuts against raiders and wild animals.',
+  },
+  stonewall: {
+    name: 'Stone Wall', w: 1, h: 1, cost: { stone: 10 }, work: 170, wall: true, cover: true, flammable: false, defence: true, tech: 'masonry',
+    color: '#8a8a90', desc: 'Dressed stone. It will not burn, and it takes far longer to break.',
+  },
   watchtower: {
     name: 'Watchtower', w: 2, h: 2, cost: { wood: 30, stone: 10 }, work: 420, tower: true, flammable: true, light: 3,
     color: '#7a6040', roof: '#5a4a3a', desc: 'Spots raiders early. While a settler is near, lookouts loose arrows at enemies in range.',

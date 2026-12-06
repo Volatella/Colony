@@ -163,6 +163,26 @@ await step('world code', async () => {
   await page.keyboard.press('4');
   await page.waitForTimeout(1500);
 });
+await step('walls', async () => {
+  // the settlers resolve to wall the village; the ring is drawn and shown in the World tab
+  await page.evaluate(async () => {
+    const sim = window.game.sim;
+    const { wantWalls } = await import('./src/sim/walls.js');
+    wantWalls(sim, 'the smoke test');
+    const { world } = sim;
+    sim.defence.ring.forEach((i, k) => {
+      if (k % 3 || world.buildingAt[i] >= 0) return;
+      world.placeBuilding(sim.defence.gates.includes(i) ? 'gate' : k % 2 ? 'stonewall' : 'palisade', world.tx(i), world.ty(i), true).hp = 30 + (k % 70);
+    });
+    world.syncWalls();
+    Object.assign(window.game.renderer.cam, { x: world.center.x * 16, y: world.center.y * 16, zoom: 2 });
+  });
+  await page.keyboard.press('o');
+  await page.waitForTimeout(400);
+  const txt = await page.locator('#tab-world').innerText();
+  if (!/ring wall/i.test(txt)) throw new Error('no ring wall in the World tab');
+  await page.waitForTimeout(600);
+});
 await step('travellers and the map editor', async () => {
   // a band of travellers camps nearby, and the Colony tab offers them a dream
   await page.evaluate(async () => {

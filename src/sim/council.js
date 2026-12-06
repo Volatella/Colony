@@ -10,6 +10,7 @@ import { statusOf, changeAttitude } from './factions.js';
 import { WONDERS, wonderOptions, wondersUnlocked, lateGame } from './wonders.js';
 import { rivalShrine, banShrine } from './rival.js';
 import { campedBands, councilOnBand } from './nomads.js';
+import { wantWalls } from './walls.js';
 
 export const SWAY_COST = 15;
 const PROPOSE_DAY = 2;
@@ -77,6 +78,9 @@ function draft(sim, proposer) {
   }
   // the shrine of another god
   if (sim.rival && !sim.rival.departed && !proposer.cultist && rivalShrine(sim)) options.push({ kind: 'banShrine', weight: 3 });
+  // a colony that has been hurt may want a wall before need forces it
+  const st = sim.stats;
+  if (sim.defence && !sim.defence.want && ((st.raids ?? 0) >= 1 || (st.livestockLost ?? 0) >= 1)) options.push({ kind: 'buildWalls', weight: 2.5 });
   // travellers camped nearby: should they be asked to stay?
   const band = campedBands(sim)[0];
   if (band && pop < sim.options.popCap - 4) options.push({ kind: 'welcomeBand', band: band.id, name: band.name, weight: pop < 12 ? 3 : 1.5 });
@@ -97,6 +101,7 @@ export function describe(sim, prop) {
     case 'exodus': return 'that some families leave to found a new village';
     case 'festival': return 'that a festival be held this season';
     case 'welcomeBand': return `that ${prop.name} be asked to settle among us`;
+    case 'buildWalls': return 'that the village be walled';
     case 'banShrine': return `that the shrine of ${sim.rival?.name ?? 'the other god'} be torn down`;
     default: return prop.kind;
   }
@@ -113,6 +118,7 @@ function leaning(sim, e, prop, proposer) {
     case 'exodus': s = (sim.world.colonists().length - 22) / 3 - 1; break;
     case 'festival': s = 1 + (e.mood - 45) / 15; break;
     // elders vote by allegiance
+    case 'buildWalls': s = (e.fear - 30) / 15 + (hasTrait(e, 'coward') ? 2 : 0) + (hasTrait(e, 'industrious') ? 1 : 0) - (hasTrait(e, 'lazy') ? 2 : 0) - (hasTrait(e, 'brave') ? 1 : 0) + Math.min(2, (sim.stats.raids ?? 0) * 0.7); break;
     case 'welcomeBand': {
       const band = sim.nomads?.bands.find((b) => b.id === prop.band);
       s = (hasTrait(e, 'kind') ? 2 : 0) - (hasTrait(e, 'abrasive') ? 2 : 0) + ((sim.colony.foodDays ?? 0) >= 4 ? 1.5 : -2) + (band?.feasted ? 1 : 0)
@@ -181,6 +187,9 @@ function enact(sim, prop) {
       break;
     case 'welcomeBand':
       councilOnBand(sim, true);
+      break;
+    case 'buildWalls':
+      wantWalls(sim, 'the council voted for it');
       break;
   }
 }

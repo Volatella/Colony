@@ -37,6 +37,35 @@ export class World {
     this.flooded = new Map(); // tile index -> tick the flood water recedes
     this.ruins = []; // { id, x, y, explored, style } — 2x2 remains of an older age
     this.ruinTiles = new Set();
+    this.foot = new Uint16Array(n); // how often settlers have walked each tile (where gates go)
+    this.wall = new Uint8Array(n); // 1 = a finished wall, 2 = a finished gate (derived from buildings)
+    this.wallCount = 0;
+    this.ringTiles = new Set(); // tiles kept clear for the colony's planned wall
+  }
+
+  /** Recount finished walls and gates from the buildings (after building, razing or loading). */
+  syncWalls() {
+    this.wall.fill(0);
+    this.wallCount = 0;
+    for (const b of this.buildings.values()) {
+      const d = BUILDINGS[b.type];
+      if (!b.built || !(d.wall || d.gate)) continue;
+      this.wall[this.idx(b.x, b.y)] = d.gate ? 2 : 1;
+      this.wallCount++;
+    }
+    // a house that stands on the line of the ring serves as wall: its folk go through, raiders do not
+    if (!this.wallCount) return;
+    for (const i of this.ringTiles) if (!this.wall[i] && this.buildingAt[i] >= 0) this.wall[i] = 2;
+  }
+
+  /** Whether a finished wall or a closed gate stops this creature. */
+  blocks(i, p = null) {
+    const w = this.wall[i];
+    if (!w) return false;
+    if (w === 1) return true;
+    if (!p) return false;
+    if (p.kind === 'animal') return !p.tamed;
+    return p.faction === 'raiders' && !p.retreating;
   }
 
   idx(x, y) {
@@ -66,7 +95,7 @@ export class World {
     return c;
   }
   buildable(i) {
-    return TERRAIN[this.terrain[i]].buildable && this.buildingAt[i] < 0 && this.farm[i] === 0 && !this.ruinTiles.has(i);
+    return TERRAIN[this.terrain[i]].buildable && this.buildingAt[i] < 0 && this.farm[i] === 0 && !this.ruinTiles.has(i) && !this.ringTiles.has(i);
   }
   setTerrain(i, t) {
     if (this.terrain[i] === t) return;
@@ -203,6 +232,7 @@ export class World {
       }
     }
     this.buildings.delete(b.id);
+    if (this.wallCount && (BUILDINGS[b.type].wall || BUILDINGS[b.type].gate || this.ringTiles.size)) this.syncWalls();
   }
   buildingsOf(type, builtOnly = true) {
     const out = [];

@@ -48,7 +48,7 @@ const TOILS = {
     if (arrived && (!p.path || !p.path.length)) return DONE;
     if (!t.pathed || (!p.path && !arrived)) {
       if (t.pathed && ++t.repaths > 4) return FAIL;
-      const r = findPath(world, at, { goal: tile, adjacent: !!t.adj, maxNodes: t.maxNodes ?? 9000, avoid: sim.avoidFn, water: afloat(p) });
+      const r = findPath(world, at, { goal: tile, adjacent: !!t.adj, maxNodes: t.maxNodes ?? 9000, avoid: sim.avoidFn, water: afloat(p), mover: p });
       if (!r) return FAIL;
       p.path = r.path;
       t.pathed = true;
@@ -69,7 +69,7 @@ const TOILS = {
     t.ticks = (t.ticks ?? 0) + 1;
     if (t.ticks > (t.timeout ?? 2000)) return FAIL;
     if (!p.path || !p.path.length || t.ticks % 20 === 0) {
-      const r = findPath(sim.world, hereOf(sim.world, p), { goal: sim.world.idx(target.x, target.y), adjacent: true, maxNodes: 6000, water: afloat(p) });
+      const r = findPath(sim.world, hereOf(sim.world, p), { goal: sim.world.idx(target.x, target.y), adjacent: true, maxNodes: 6000, water: afloat(p), mover: p });
       if (!r) return FAIL;
       p.path = r.path;
     }
@@ -106,10 +106,10 @@ const TOILS = {
     const d = cheb(p.x, p.y, target.x, target.y);
     if (d > range) {
       if (!p.path || !p.path.length || t.ticks % 15 === 0) {
-        let r = findPath(world, hereOf(world, p), { goal: world.idx(target.x, target.y), adjacent: true, maxNodes: p.kind === 'animal' ? 2000 : 5000, water: afloat(p) });
+        let r = findPath(world, hereOf(world, p), { goal: world.idx(target.x, target.y), adjacent: true, maxNodes: p.kind === 'animal' ? 2000 : 5000, water: afloat(p), mover: p });
         // a foe out on the water is fought from the shore, from anywhere within reach
-        if (!r && range > 1 && afloat(target) && !afloat(p)) {
-          r = findPath(world, hereOf(world, p), { match: (i) => cheb(world.tx(i), world.ty(i), target.x, target.y) <= range, maxNodes: 3000 });
+        if (!r && range > 1 && (afloat(target) || world.wallCount) && !afloat(p)) {
+          r = findPath(world, hereOf(world, p), { match: (i) => cheb(world.tx(i), world.ty(i), target.x, target.y) <= range, maxNodes: 3000, mover: p });
         }
         if (!r) return FAIL;
         p.path = r.path;

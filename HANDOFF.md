@@ -67,6 +67,7 @@ happened before.
 | `src/sim/walls.js` | Walls (`sim.defence`): `wallReason`/`wantWalls` (need felt), `planRing` (ring around the buildings, gates on the most-walked tiles), `planWalls` (planner hook: gates first, a few stakes at a time, stone upgrades), `batter` (breaches), `siegeJob` (raiders with no way in), `raidEnded` (a wall that held), `wallMood`. `world.wall`/`world.blocks(i, mover)` stop raiders and wild animals; `findPath` takes `mover`. |
 | `src/sim/roads.js` | Worn paths and roads (`sim.roads`, `world.wear`/`world.path`): `dailyRoads` (wear, paths forming and growing back, paving candidates, kin caravans), `jobPave`, `kinArrive`. |
 | `src/sim/crafts.js` | Crafts found by practised hands (`sim.crafts`): `tally` (from deliveries and tending), `CRAFTS`, `dailyCrafts`, `discover`, effects (`spoilFactor`, `clothesBonus`, `tendBonus`, `sellTrinkets`). |
+| `src/sim/fronts.js` | Weather fronts (`sim.fronts`, own RNG stream `sky`): `hourlyFronts` (spawn, drift, fade, colony weather, storm warning), `rainAt`, `frontLightning`, `frontNews`, `stormHaste`. |
 | `src/sim/share.js` | World codes: `encodeWorld`/`decodeWorld` (`PRV1.` + base64url JSON of seed, land, settlers, scenario — a custom one whole — a drawn map, storyteller and mod fingerprints), `worldCodeOf(sim)`. |
 | `src/sim/director.js` | Director progression: domain XP and power tiers (`POWER_TIER`, `lockReason`), faith milestones, temples (`bestTemple`, `favorCap`), scenarios and goals (`SCENARIOS`, `checkGoal`, `goalProgress`), achievements (`ACHIEVEMENTS`). |
 | `src/sim/combat.js` | Melee and ranged attacks (bows, thrown spears), barricade cover, watchtower volleys. |
@@ -115,7 +116,8 @@ Visual-only events go in `sim.effects`; narrative goes through `sim.log(text, ki
 | 16 | Walls that grow from need: palisades, gates, stone walls, sieges | ✅ Done |
 | 17 | Daughter villages & trade roads: paths worn into roads, caravans between the colony's own villages | ✅ Done |
 | 18 | Crafts found, not researched: discoveries by settlers who handle a material often | ✅ Done |
-| 19 | Weather that travels: fronts that drift across the map, seen coming | ⏳ Next |
+| 19 | Weather that travels: fronts that drift across the map, seen coming | ✅ Done |
+| 20 | Daughter villages on the map: hamlets that grow from who left | ⏳ Next |
 
 ### Phase 3 summary (`src/sim/society.js`)
 
@@ -1102,6 +1104,77 @@ Small crafts are found by a named settler whose hands know a material well, not 
   - Myths for renowned finders.
   - The Director's dream nudge.
 
+### Phase 19 summary (`src/sim/fronts.js`)
+
+From the second season, rain and storms are fronts that travel across the map.
+
+- **Fronts** (`sim.fronts`):
+  - `{ list, next, warned, stormNear, sky }`. Each front is
+    `{ id, type: rain|storm, x, y, r 11–22, vx, vy, strength, born, side }`.
+  - `sky` is the state of a separate `RNG` stream seeded from the game seed, so fronts never
+    touch `sim.rng`.
+  - `hourlyFronts` (first thing in `hourly()`), from day 13:
+    - Each hour a front may spawn, with chance `WET[season] × biome.rain × 0.38`. `WET` is the
+      wet share of the old season weights. Not during a drought, and at most 7 fronts.
+    - It spawns beyond an edge (west ×4, north or south ×1.5, east ×1) and moves 1.2–3 tiles an
+      hour. Strength fades 0.006 an hour. Storm odds by season are `STORMY = [0.18, 0.4, 0.18,
+      0.2]`.
+    - Fronts that leave the map or fall below 0.25 strength are dropped.
+  - **Colony weather**:
+    - When a front covers `world.center`, it sets the colony's weather to its type for 1.5
+      hours. `setWeather` turns rain into snow and storms into blizzards in the cold.
+    - From day 13, the old random roll in `tickEnvironment` picks only dry weather (clear,
+      overcast or fog).
+    - `setWeather(sim, type, hours, fromSky)` sets `env.forced` when it is called by a power or
+      an event (not by the sky). Forced weather covers the whole map until it ends, as before.
+  - **Local rain**: `rainAt(sim, i)` is the strongest front over the tile (heaviest at its
+    heart). Crop growth (`growPlants`) and fire damping and spreading (`tickFires`) use it per
+    tile when fronts are active and the weather isn't forced.
+  - **Lightning**: `frontLightning` strikes only inside storm fronts (from the sky stream), and
+    replaces the old strike anywhere on the map.
+  - **Seen coming**:
+    - An approaching storm within `r + 24` of the centre sets `stormNear` for 2 hours, and
+      writes one chronicle line per storm ("Dark clouds are building in the west…").
+    - While it is near, `workOrder` gives harvest and hauling +6 (`stormHaste`).
+- **Wet hours at the colony** (6 seeds, days 13–40):
+
+  | Land | Wet, main → this phase | Storm, main → this phase |
+  | --- | --- | --- |
+  | Temperate | 0.30 → 0.28 | 0.031 → 0.035 |
+  | Arid | 0.18 → 0.24 | 0.041 → 0.056 |
+  | Coast | 0.36 → 0.40 | 0.090 → 0.083 |
+
+- **UI**:
+  - `drawFronts` paints each front in world space: a soft cloud shadow (darker for storms),
+    with rain streaks or snow clipped inside it, moving between hours.
+  - The old screen-wide rain and snow are drawn only for forced weather and before day 13.
+  - The weather readout adds "Rain to the west, coming this way" (`frontNews`).
+- **Determinism**: fronts use their own stream and start on day 13, so all 15 fingerprint
+  games match main.
+- **Balance**: 40 seeds × 40 days, settlers at day 40 on main → this phase:
+
+  | Land | Settlers |
+  | --- | --- |
+  | Temperate | 7.88 → 8.03 |
+  | Tundra | 7.60 → 7.45 |
+  | Arid | 7.60 → 8.13 |
+  | Marsh | 8.72 → 8.00 |
+  | Coast | 9.72 → 10.75 |
+  | All | 8.30 → 8.47 |
+
+- **Tests**: `tests/fronts.test.js` has 6 tests, 131 in all.
+  - No fronts early, and the main rng is untouched.
+  - Drift and fade.
+  - Rain only under a front, and a power's rain everywhere.
+  - A storm seen coming.
+  - Lightning only under storms.
+  - Saves.
+- **Smoke**: puts a storm over the colony and rain to the west.
+- **Not done** (from the plan):
+  - Fronts on the minimap.
+  - Boats running for the dock, nomads breaking camp, raiders waiting out blizzards.
+  - A power creating a front (powers still set map-wide weather).
+
 ### Known issues / balance notes
 
 - Cold snaps are mostly solved by hearths and parkas. A colony that loses its hunters before
@@ -1138,51 +1211,47 @@ Small crafts are found by a named settler whose hands know a material well, not 
   `restoreSimRules`). Never run two differently-modded simulations side by side in one page or
   test.
 
-## Next phase: 19 — Weather that travels
+## Next phase: 20 — Daughter villages on the map
 
-The weather is a map-wide state today (`sim.env.weather`, `setWeather`). This phase makes it
-something that happens *somewhere*: fronts form at the map edge, drift across the land and
-pass over the colony, or miss it. Kept emergent: the settlers see a storm coming before it
-arrives, and what they do about it comes from systems they already have.
+Daughter villages (Phase 10) are factions with no place in the world. Phase 17 sends their kin
+up the road. This phase gives them a place on the map they grow from, kept emergent: where
+they settle depends on where the founders walked out, and what they become depends on who
+went.
 
-- **Fronts** (`src/sim/fronts.js`):
-  - `sim.fronts` is a list of `{ type, x, y, r, dx, dy, strength, born }`: rain, storm, snow or
-    a dry heat. They are born at an edge from the season and land (more on the coast, wind from
-    the sea). They move a tile or so an hour and fade as they go.
-  - The weather the colony feels is whatever front covers its centre. With no front it is clear
-    or overcast. `setWeather` stays as the API that the Director's powers and catastrophes use.
-    A power makes a front over the colony.
-- **Local effects**:
-  - Rain falls only under a front, so `rain`-driven crop growth, fire dousing and flooding
-    become per-tile (look up `frontAt(x, y)`).
-  - Fields on one side of the river can be watered while the other side's are not.
-  - Lightning strikes and fires happen only under storms.
-- **Seen coming**:
-  - A settler on a watchtower, or anyone with a long view, notices a storm front a few hours
-    out. The chronicle says so ("Dark clouds in the west").
-  - Settlers then bring the washing in: haulers pick up items lying outside, and farmers rush
-    a ripe harvest. This uses the existing job priorities, with a temporary bonus while a
-    storm is near.
-- **Consequences that feed other systems**:
-  - Boats at sea (Phase 11) ride out a front or run for the dock.
-  - Nomads (Phase 15) break camp ahead of snow.
-  - Raiders do not march in a blizzard.
+- **Settling**:
+  - The band that leaves in `startExodus` walks to the map edge they know best: the most-worn
+    road out (`world.wear`, Phase 17), or else the side with the best untouched land.
+  - They found a hamlet 25–40 tiles from the colony, on buildable ground near water: a few
+    huts, a stockpile, fields.
+  - It is a light simulation, not full pawns: `f.village = { x, y, r, huts, fields, pop, stores }`,
+    updated daily (growth from food, losses from raids and winter).
+- **Growth from who went**:
+  - The founders' best skills shape the hamlet: farmers clear more fields, miners open a quarry,
+    hunters keep a lodge. Its kin caravans (Phase 17) bring what it is good at.
+  - A hamlet that grows past 12 can send its own kin, raise its own palisade after raids
+    (reusing `walls.js` ring planning on its smaller footprint), and pave its end of the road.
+- **Between the villages**:
+  - Kin caravans walk the real road between them, so it wears into a path.
+  - Raiders sometimes hit the hamlet instead of the colony. The colony hears of it ("smoke
+    from the direction of New Ashford") and can send help: allies (Phase 4) march along the
+    road.
+  - A hamlet in trouble may ask to come home: its folk rejoin the colony as an exodus in
+    reverse.
+- **The Director**: the hamlet is in view, and powers can be used there. Its people can be
+  inspected (as records, not full pawns) through the World tab.
 - **UI**:
-  - Fronts drawn as soft shadows and rain streaks over the land, moving.
-  - The minimap shows them.
-  - The weather line says "Rain to the west" when a front is near but not overhead.
-- **Determinism**: fronts draw `rng`. To keep the first 12 days identical to main, either
-  begin fronts on day 13, or derive them from a separate RNG stream seeded from `sim.seed`, so
-  the main stream is untouched. The separate stream is better and also suits later phases.
+  - Hamlet huts and fields drawn on the map (as static decorations, from `f.village`).
+  - A label, and the road between.
+  - A "Villages" section in the World tab: population, specialty, last caravan, and troubles.
+- **Determinism**: exoduses happen only at 24+ settlers, never in the first 12 days.
 - **Tests**:
-  - A front moves and fades.
-  - Rain falls only under it.
-  - A storm seen coming triggers the "bring it in" bonus.
-  - A power creates a front.
+  - An exodus founds a hamlet on good ground in the right direction.
+  - The hamlet's specialty follows its founders.
+  - It grows, and it shrinks after a raid.
+  - Kin caravans start from it.
   - Saves.
-  - The first 12 days match main.
-- **Check**: `npm test`, soak and smoke. Measure 40 seeds × 5 lands against main; drought and
-  storm deaths should not rise.
+- **Check**: `npm test`, soak and smoke. Measure long games (seeds 11–30, 120 days) to see
+  hamlets founded and growing.
 
 ## Later phases (outline)
 
@@ -1200,5 +1269,6 @@ arrives, and what they do about it comes from systems they already have.
 16. **Walls that grow from need** — done.
 17. **Daughter villages & trade roads** — done.
 18. **Crafts found, not researched** — done.
-19. **Weather that travels** — see above.
-20. **Ideas**, kept emergent: a second continent reached by sea, fire arrows and siege ladders for raiders who meet a wall, daughter villages with their own place on the map, and crafts that need their own workshops (smoke racks, a potter's wheel).
+19. **Weather that travels** — done.
+20. **Daughter villages on the map** — see above.
+21. **Ideas**, kept emergent: a second continent reached by sea, fire arrows and siege ladders for raiders who meet a wall, and crafts that need their own workshops (smoke racks, a potter's wheel).

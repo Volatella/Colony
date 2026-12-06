@@ -42,6 +42,8 @@ export const THOUGHTS = {
   traded: { label: 'Traded with a caravan', mood: 3, hours: 48 },
   heirloom: { label: 'Received a family heirloom', mood: 6, hours: 72 },
   kinLeft: { label: 'Kin left to found a new village', mood: -6, hours: 96 },
+  kinVisit: { label: 'Kin came home to visit', mood: 10, hours: 72 },
+  kinNews: { label: 'News from a daughter village', mood: 3, hours: 24 },
   shipwrecked: { label: 'Nearly drowned in a shipwreck', mood: -10, hours: 72 },
   newBoat: { label: 'A new boat for the colony', mood: 3, hours: 24 },
   leviathanSlain: { label: 'The Leviathan is dead', mood: 10, hours: 96 },

@@ -183,6 +183,26 @@ await step('walls', async () => {
   if (!/ring wall/i.test(txt)) throw new Error('no ring wall in the World tab');
   await page.waitForTimeout(600);
 });
+await step('roads', async () => {
+  // feet wear paths, some paved; the World tab counts them
+  await page.evaluate(async () => {
+    const sim = window.game.sim;
+    const { dailyRoads } = await import('./src/sim/roads.js');
+    const { world } = sim;
+    sim.tick = Math.max(sim.tick, 14 * 1440);
+    for (let dx = -12; dx <= 12; dx++) world.foot[world.idx(world.center.x + dx, world.center.y + 2)] = 50;
+    dailyRoads(sim);
+    for (let dx = -3; dx <= 3; dx++) {
+      const i = world.idx(world.center.x + dx, world.center.y + 2);
+      if (world.path[i]) world.path[i] = 2, world.dirty.add(i);
+    }
+  });
+  await page.keyboard.press('o');
+  await page.waitForTimeout(400);
+  const txt = await page.locator('#tab-world').innerText();
+  if (!/worn paths/i.test(txt)) throw new Error('no Roads lines in the World tab');
+  await page.waitForTimeout(600);
+});
 await step('travellers and the map editor', async () => {
   // a band of travellers camps nearby, and the Colony tab offers them a dream
   await page.evaluate(async () => {

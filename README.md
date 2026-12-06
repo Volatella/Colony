@@ -114,8 +114,13 @@ browsers block ES modules on `file://`.)
   votes for it, the settlers mark out a ring beyond their houses. They set gates where their
   feet already wear paths and raise the palisade a few stakes at a time, starting on the side
   the trouble came from. When they run short of wood or food, gaps are left. Raiders with no way
-  in hack at the wall, and a breach is staked again. In the Bronze Age the most battered
+  in hack at the wall, and a breach is staked again. Once masonry is known, the most battered
   stretches are rebuilt in stone, and a wall that held becomes a tale.
+- **Roads no one planned**: where the settlers' feet keep going, the grass wears away into a
+  path, and where they stop it grows back. Once masonry is known, settlers with time on their
+  hands lay flat stones along the busiest paths, so a road creeps out from the stores. Daughter
+  villages send their folk back along the road every week or two, with news, gifts and
+  reunions for families that parted.
 - **Map editor**: paint a land of your own in the Maps menu, with rivers, forests, hills and
   iron, and mark where the settlers land. Play it, download it, or share it in a world code.
 - **Mods, scenarios and world codes**: the Mods menu installs JSON mods that add or change

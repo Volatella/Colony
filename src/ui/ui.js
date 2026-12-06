@@ -546,6 +546,7 @@ export class UI {
       html += `<div>Field of ${esc(crop.name)}${p === P.CROP ? ` — ${Math.round(world.growth[i] * 100)}% grown` : ' (fallow)'}</div>`;
       if (world.blessed.has(i)) html += '<div class="pos">Blessed soil</div>';
     }
+    if (world.path?.[i]) html += `<div>${world.path[i] === 2 ? 'Paved road' : 'A path worn by settlers\' feet'} · walked about ${Math.round((world.wear[i] ?? 0) / 10)} times a day</div>`;
     if (world.fire[i] > 0) html += '<div class="neg">On fire!</div>';
     if (world.flooded.has(i)) html += `<div class="neg">Under flood water (recedes in ~${Math.max(1, Math.round((world.flooded.get(i) - this.sim.tick) / 60))} h)</div>`;
     if (world.ruinTiles.has(i)) {
@@ -720,6 +721,7 @@ export class UI {
     html += `<h4>Defences</h4><div class="grid2 small"><div>Watchtowers</div><div>${sim.world.buildingsOf('watchtower').filter((b) => b.built).length}</div>
       <div>Barricades</div><div>${sim.world.buildingsOf('barricade').filter((b) => b.built).length}</div>
       ${wallRows(sim)}
+      ${roadRows(sim)}
       <div>Archers</div><div>${sim.world.colonists().filter((p) => p.gear.bow).length}</div><div>Raids endured</div><div>${sim.stats.raids ?? 0}</div></div>`;
     html += this.landHtml();
     $('#tab-world').innerHTML = html;
@@ -1237,4 +1239,10 @@ function wallRows(sim) {
       ${st.stone ? `<div>In stone</div><div>${st.stone} of ${st.built}</div>` : ''}
       <div>Why</div><div>${esc(D.reason ?? '')}</div>
       <div>Breaches</div><div>${D.breaches}</div><div>Times it held</div><div>${D.held}</div>`;
+}
+
+function roadRows(sim) {
+  const R = sim.roads;
+  if (!R || R.first == null) return '<div>Roads</div><div class="muted">no paths worn yet</div>';
+  return `<div>Worn paths</div><div>${R.paths} tiles</div>${R.paved ? `<div>Paved road</div><div>${R.paved} tiles</div>` : ''}${R.kin ? `<div>Kin caravans</div><div>${R.kin}</div>` : ''}`;
 }

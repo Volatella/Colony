@@ -219,6 +219,19 @@ export class Renderer {
       g.fillStyle = 'rgba(60,40,20,0.35)';
       g.fillRect(x * TILE + (h % 13), y * TILE + ((h >> 4) % 13), 2, 1);
     }
+    if (world.path?.[i] === 1) {
+      // trodden earth: the grass worn away, edges ragged
+      g.fillStyle = 'rgba(140,112,72,0.55)';
+      g.fillRect(x * TILE + 1, y * TILE + 1, TILE - 2, TILE - 2);
+      g.fillStyle = 'rgba(110,86,52,0.45)';
+      g.fillRect(x * TILE + 3 + (h % 6), y * TILE + 4 + ((h >> 3) % 6), 4, 3);
+    } else if (world.path?.[i] === 2) {
+      // flat stones laid edge to edge
+      g.fillStyle = 'rgba(120,112,100,0.9)';
+      g.fillRect(x * TILE, y * TILE, TILE, TILE);
+      g.fillStyle = 'rgba(168,160,146,0.95)';
+      for (const [sx, sy, sw, sh] of [[1, 1, 7, 6], [9, 1, 6, 7], [1, 8, 6, 7], [8, 9, 7, 6]]) g.fillRect(x * TILE + sx, y * TILE + sy, sw, sh);
+    }
     if (world.farm[i]) {
       g.fillStyle = 'rgba(80,55,30,0.85)';
       g.fillRect(x * TILE, y * TILE, TILE, TILE);

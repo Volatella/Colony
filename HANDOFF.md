@@ -65,6 +65,7 @@ happened before.
 | `src/sim/nomads.js` | Nomad bands (`sim.nomads`): `spawnBand`, camp-finding, `chooseNomadJob`, trade, `welcome` and joining (`dailyNomads`, `hourlyNomads`), `inviteBand`, `nomadWitness`, `councilOnBand`, ash-enriched ground. |
 | `src/sim/maps.js` | Hand-drawn maps: run-length cell format (`packCells`/`unpackCells`), `BRUSHES`, `mapFromWorld`, `validateMap`, `applyMap` (used by `generateWorld`). |
 | `src/sim/walls.js` | Walls (`sim.defence`): `wallReason`/`wantWalls` (need felt), `planRing` (ring around the buildings, gates on the most-walked tiles), `planWalls` (planner hook: gates first, a few stakes at a time, stone upgrades), `batter` (breaches), `siegeJob` (raiders with no way in), `raidEnded` (a wall that held), `wallMood`. `world.wall`/`world.blocks(i, mover)` stop raiders and wild animals; `findPath` takes `mover`. |
+| `src/sim/roads.js` | Worn paths and roads (`sim.roads`, `world.wear`/`world.path`): `dailyRoads` (wear, paths forming and growing back, paving candidates, kin caravans), `jobPave`, `kinArrive`. |
 | `src/sim/share.js` | World codes: `encodeWorld`/`decodeWorld` (`PRV1.` + base64url JSON of seed, land, settlers, scenario — a custom one whole — a drawn map, storyteller and mod fingerprints), `worldCodeOf(sim)`. |
 | `src/sim/director.js` | Director progression: domain XP and power tiers (`POWER_TIER`, `lockReason`), faith milestones, temples (`bestTemple`, `favorCap`), scenarios and goals (`SCENARIOS`, `checkGoal`, `goalProgress`), achievements (`ACHIEVEMENTS`). |
 | `src/sim/combat.js` | Melee and ranged attacks (bows, thrown spears), barricade cover, watchtower volleys. |
@@ -111,7 +112,8 @@ Visual-only events go in `sim.effects`; narrative goes through `sim.log(text, ki
 | 14 | A rival god: a second Director with its own followers, contested faith and miracles | ✅ Done |
 | 15 | Migration & the map editor: nomad bands, a hand-drawn world, wolves that remember | ✅ Done |
 | 16 | Walls that grow from need: palisades, gates, stone walls, sieges | ✅ Done |
-| 17 | Daughter villages & trade roads: paths worn into roads, caravans between the colony's own villages | ⏳ Next |
+| 17 | Daughter villages & trade roads: paths worn into roads, caravans between the colony's own villages | ✅ Done |
+| 18 | Crafts found, not researched: discoveries by settlers who handle a material often | ⏳ Next |
 
 ### Phase 3 summary (`src/sim/society.js`)
 
@@ -966,6 +968,61 @@ builds one.
 - **Not done** (from the plan): defenders standing on the wall (cover exists only next to a
   segment) and fire arrows.
 
+### Phase 17 summary (`src/sim/roads.js`)
+
+No road is placed by a planner: feet wear them in, and kin walk them home.
+
+- **Wear** (`dailyRoads`, in the daily tick):
+  - `world.foot` counts colonists' steps since the last daily roll. Each day it is folded into
+    `world.wear` (a `Float32Array`): `wear = wear × 0.9 + foot`, so wear settles at about 10×
+    the daily steps.
+  - Wall gates (Phase 16) now use `wear + foot`.
+- **Paths**:
+  - From day 13 (a season of feet), a tile with `wear ≥ 14` (about 1.4 steps a day) becomes a
+    trodden path (`world.path = 1`), unless it is water, a field or under a building. Below 5
+    it grows back. The first path gets a chronicle line.
+  - `moveCost` is ×0.75 on a path and ×0.55 on a paved road, gated on `world.pathCount`. That
+    lowers both A* costs and walking time (`moveDur`).
+  - By day 40, colonies have 30–80 path tiles.
+- **Paving** (`jobPave`):
+  - With masonry and at least 20 stone, the 12 busiest unpaved path tiles become candidates.
+    They must be within 3 tiles of the first stockpile or next to a paved tile, so the road
+    creeps outward from the stores.
+  - A settler with nothing else to do (just before idling in `chooseColonistJob`) walks there
+    and works 90 ticks for 1 stone. Paved tiles never grow over. The first stone gets a
+    chronicle line.
+  - Paving is slow (a handful of tiles in 20 days), because idle time is rare. It is meant to
+    creep.
+- **Kin caravans**:
+  - Each friendly daughter village (`f.daughter`, Phase 10) schedules `f.nextKin` 8–15 days
+    ahead (none in winter). It then sends a caravan through `spawnCaravan(kin)`, marked
+    `cv.kin`. It trades like any caravan.
+  - When the caravan reaches the stores, `kinArrive` gives a gift (grain, berries, healroot,
+    hides or wood) and +3 attitude.
+  - Settlers whose child, parent or sibling left for that village (`legacy.people[*].left.to`)
+    get "Kin came home to visit" (+10 for 3 days). Everyone else gets "News from a daughter
+    village" (+3 for 1 day). The chronicle names who embraced whom.
+  - Daughter villages need about 24 settlers, so kin caravans are a late-game event.
+- **Achievement**: All Roads (40 paved tiles), 31 in all.
+- **UI**:
+  - Trodden earth and laid flat stones in the terrain layer (`drawTerrainTile`, redrawn via
+    `world.dirty`).
+  - Worn paths, paved road and kin caravans in the World tab's Defences section.
+  - The tile inspector shows a path and how often it is walked.
+- **Determinism**: paths only form from day 13, so all 15 fingerprint games (12 days) match
+  main exactly.
+- **Saves**: `world.wear`, `world.path` and `sim.roads` are saved. `pathCount` is recounted
+  on load.
+- **Tests**: `tests/roads.test.js` has 3 tests, 119 in all.
+  - Wear and path forming and growing back.
+  - Paving from the stores outward, with saves.
+  - A kin caravan and a reunion.
+- **Smoke**: wears a path across the village, paves part of it, and checks the World tab.
+- **Not done** (from the plan):
+  - The daughter village's own place on the map edge.
+  - The council's "pave the road" proposal.
+  - Caravan raids.
+
 ### Known issues / balance notes
 
 - Cold snaps are mostly solved by hearths and parkas. A colony that loses its hunters before
@@ -1002,48 +1059,43 @@ builds one.
   `restoreSimRules`). Never run two differently-modded simulations side by side in one page or
   test.
 
-## Next phase: 17 — Daughter villages & trade roads
+## Next phase: 18 — Crafts found, not researched
 
-Kept emergent, as the design principle asks: no road is placed by a planner. Roads are worn
-in by feet, and trade between the colony's own villages starts from need and kinship.
-Phase 16 added a per-tile footfall counter (`world.foot`, colonists only), and this phase
-builds on it.
+Kept emergent: settlers who handle a material often enough stumble on a new use for it. It is
+a discovery by a named person, at a place, not a tech bought from the research queue. The
+tech tree stays for the big leaps; these are the small, local, surprising ones.
 
-- **Worn paths → roads**:
-  - Each day, footfall decays a little, and a tile walked more than a threshold becomes a
-    **path** (a new overlay, not a terrain change): drawn as trodden earth, with moveCost 0.7.
-  - In the Bronze Age, a path walked for a season is paved (stone, moveCost 0.5) by idle hands,
-    a few tiles at a time, starting next to the stores. Like walls, it is never finished all at
-    once.
-  - Paths through a wall ring line up with its gates (they were placed on worn tiles already).
-  - Peaceful games must stay identical for 12 days. Keep paths out of `rng` and only change
-    `moveCost` once the first path forms (gate it like `world.wallCount`).
-- **Daughter villages trade with their mother**:
-  - Phase 10 daughter villages are settlement factions (`daughter: true`). This phase gives them
-    a home on the map edge they left by (`exodus.dir`) and a **caravan** every 8–15 days: kin
-    carrying what they have plenty of (from their founders' skills), and asking for what the
-    colony has plenty of.
-  - Kin caravans walk the worn roads. Their visits raise the colony's mood ("News from
-    <village>") and let parted families meet. Through `legacy.js`, a parent whose child left
-    gets a thought.
-  - A raid on a caravan, a famine or a wedding between villages are possible stories. Keep
-    them to two or three hooks; the chronicle should make them read as news, not as quests.
-- **Consequences**:
-  - A road out to the edge is the way raiders come too: `sim.lastRaidFrom` already steers wall
-    building, so walls and roads meet at gates.
-  - The council can propose "that we pave the road to <village>" when trade is brisk.
-  - Achievement: All Roads (a paved road from the stores to the map edge).
-- **UI**: paths and paved roads in the renderer (under buildings, above terrain), a Roads line
-  in the World tab, caravans tagged in the cast list, and the daughter village's goods in the
-  World tab.
+- **Experience counters**:
+  - A per-settler `p.handled` tally of what they have worked with: clay dug, fish gutted,
+    berries picked, hides scraped and stones cut. Bump it where the existing jobs already
+    finish (`jobs.js` gather and craft toils), without rng.
+- **Discoveries** (daily, a small chance once a settler's tally passes a threshold; skill and
+  traits shift the odds; one discovery per colony per 5 days):
+  - *Pottery*: riverbank clay becomes a new terrain resource on SAND next to WATER. A potter's
+    jars make stored food spoil a third slower.
+  - *Smoking fish and meat*: a smoke rack building, and smoked food keeps (like bread).
+  - *Dyes*: berries and flax make coloured cloth, so fine clothes give more mood.
+  - *Shell trinkets* (coast only): sold to caravans for silver.
+  - *Herb lore*: a settler who has picked healroot many times finds a stronger remedy.
+- **Telling it**:
+  - A chronicle line names the finder ("Mara noticed that the clay by the river held its shape
+    in the fire…"), and the finder gets a deed.
+  - A crafts section in the Colony tab shows who found what, and where.
+  - A discovery can become a myth if its finder is renowned.
+- **Consequences**: crafts change trade (new goods for caravans), the planner (the new
+  building), and the Director's role (a dream can nudge a settler toward one, at a cost in
+  Favor).
+- **Determinism**: discoveries draw `rng` only once a tally passes its threshold (never in
+  the first 12 days), so fingerprints must match main.
 - **Tests**:
-  - Footfall makes a path, and the path decays when unused.
-  - Paving starts in the Bronze Age.
-  - A daughter village sends a caravan that trades and leaves.
+  - Each tally rises with work.
+  - A discovery happens past the threshold and names its finder.
+  - Pottery slows spoilage.
+  - The smoke rack is planned after the discovery.
   - Saves.
-  - The first 12 days of a peaceful game match main.
-- **Check**: `npm test`, soak and smoke. Measure population over 40 seeds in all lands before
-  and after; roads should speed hauling slightly, not change the balance.
+  - The first 12 days match main.
+- **Check**: `npm test`, soak and smoke. Measure 40 seeds × 5 lands against main; crafts should
+  help a little and never decide a colony's fate.
 
 ## Later phases (outline)
 
@@ -1059,5 +1111,6 @@ builds on it.
 14. **A rival god** — done.
 15. **Migration & the map editor** — done.
 16. **Walls that grow from need** — done.
-17. **Daughter villages & trade roads** — see above.
-18. **Ideas**, kept emergent: a second continent reached by sea, weather fronts that move across the map, settlers who found new crafts from what they find, and fire arrows and siege ladders for raiders who meet a wall.
+17. **Daughter villages & trade roads** — done.
+18. **Crafts found, not researched** — see above.
+19. **Ideas**, kept emergent: a second continent reached by sea, weather fronts that move across the map, fire arrows and siege ladders for raiders who meet a wall, and daughter villages with their own place on the map.

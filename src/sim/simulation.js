@@ -39,6 +39,7 @@ import { makeNomads, hourlyNomads, dailyNomads, chooseNomadJob } from './nomads.
 import { onWonderBuilt, dailyWonders } from './wonders.js';
 import { validateMap } from './maps.js';
 import { makeDefence, dailyWalls, wallMood, raidEnded, onWallBuilt } from './walls.js';
+import { makeRoads, dailyRoads, kinArrive } from './roads.js';
 
 const DISEASES = {
   flu: { name: 'Flu', rate: 0.012, imm: 0.022, drain: 0.15, contagion: 0.02 },
@@ -87,6 +88,7 @@ export class Simulation {
     this.rival = null;
     this.nomads = makeNomads();
     this.defence = makeDefence();
+    this.roads = makeRoads();
     this.rivalActing = false;
     this.onBeastSlain = (a) => {
       beastSlain(this, a);
@@ -617,6 +619,7 @@ export class Simulation {
     if (this.rival) dailyRival(this);
     dailyNomads(this);
     dailyWalls(this);
+    dailyRoads(this);
     dailySeas(this);
     // manhunting rages burn out
     for (const a of world.pawns) {
@@ -845,14 +848,14 @@ export class Simulation {
     return p;
   }
 
-  spawnCaravan() {
+  spawnCaravan(kin = null) {
     const { world, rng } = this;
     // with a dock, traders often come by water and tie up at the quay
     const landing = bargeLanding(this);
     const quay = landing != null && rng.chance(0.65) ? landing : null;
     const edge = quay ?? this.findEdgeTile();
     if (edge == null) return false;
-    const from = pickTrader(this);
+    const from = kin ?? pickTrader(this);
     const caravan = { id: world.newId(), members: [], traded: false, arrived: this.tick, factionId: from?.id ?? null };
     const n = rng.int(2, 3);
     for (let k = 0; k < n; k++) {
@@ -877,7 +880,8 @@ export class Simulation {
       }
     }
     this.caravans.push(caravan);
-    this.log(quay != null ? `A trade barge${from ? ` from ${from.name}` : ''} ties up at the dock, heavy with goods.` : `A trade caravan of ${n} merchants${from ? ` from ${from.name}` : ''} approaches.`, 'good');
+    if (kin) this.log(`${n} of the folk of ${kin.name} are on the road, coming to visit their kin${quay != null ? ' by barge' : ''}.`, 'good');
+    else this.log(quay != null ? `A trade barge${from ? ` from ${from.name}` : ''} ties up at the dock, heavy with goods.` : `A trade caravan of ${n} merchants${from ? ` from ${from.name}` : ''} approaches.`, 'good');
     return true;
   }
 
@@ -893,6 +897,7 @@ export class Simulation {
       if (!members.some((m) => cheb(m.x, m.y, world.center.x, world.center.y) < 9)) continue;
       cv.traded = true;
       this.trade(cv);
+      if (cv.kin) kinArrive(this, cv);
     }
     this.caravans = this.caravans.filter((c) => !c.traded || this.tick - c.arrived < TICKS_PER_DAY);
   }

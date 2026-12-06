@@ -61,6 +61,7 @@ export function serialize(sim) {
     rival: clone(sim.rival),
     nomads: clone(sim.nomads),
     defence: clone(sim.defence),
+    roads: clone(sim.roads),
     artifacts: [...sim.artifacts],
     goal: clone(sim.goal),
     lastRaidFrom: sim.lastRaidFrom ?? null,
@@ -82,6 +83,8 @@ export function serialize(sim) {
       irrigated: encodeTyped(w.irrigated),
       fish: encodeTyped(w.fish),
       buildingAt: encodeTyped(w.buildingAt),
+      wear: encodeTyped(w.wear),
+      path: encodeTyped(w.path),
       items: [...w.items.entries()],
       corpses: clone(w.corpses),
       buildings,
@@ -125,6 +128,7 @@ export function restoreInto(sim, json) {
   sim.rival = d.rival ?? null;
   if (d.nomads) sim.nomads = d.nomads;
   if (d.defence) sim.defence = d.defence;
+  if (d.roads) sim.roads = d.roads;
   sim.artifacts = d.artifacts ?? [];
   if (d.goal) sim.goal = d.goal;
   if (!sim.director.domains) sim.director.domains = makeDomains();
@@ -150,6 +154,10 @@ export function restoreInto(sim, json) {
   if (s.fish) w.fish = decodeTyped(s.fish);
   else initFish(sim);
   w.buildingAt = decodeTyped(s.buildingAt);
+  if (s.wear) w.wear = decodeTyped(s.wear);
+  if (s.path) w.path = decodeTyped(s.path);
+  w.pathCount = 0;
+  for (let i = 0; i < w.path.length; i++) if (w.path[i]) w.pathCount++;
   w.items = new Map(s.items);
   w.corpses = s.corpses;
   w.buildings = new Map(s.buildings.map((b) => [b.id, { ...b, incoming: {} }]));

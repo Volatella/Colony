@@ -5,6 +5,7 @@ import {
 import { CROP_IDS, DIRS4 } from './world.js';
 import { wonderEffects } from './wonders.js';
 import { damage } from './pawn.js';
+import { spoilFactor } from './crafts.js';
 
 export const WEATHER = {
   clear: { name: 'Clear', rain: 0, temp: 1, mood: 0 },
@@ -329,7 +330,7 @@ export function dailySpoilage(sim) {
   const granary = wonderEffects.spoilage(sim);
   for (const k in world.inventory) {
     if (!ITEMS[k].perish || world.inventory[k] <= 0) continue;
-    const rate = (k === 'meal' ? 0.05 : ITEMS[k].keeps ? 0.012 : 0.03) * heat * (preserve ? 0.35 : 1) * granary;
+    const rate = (k === 'meal' ? 0.05 : ITEMS[k].keeps ? 0.012 : 0.03) * heat * (preserve ? 0.35 : 1) * granary * spoilFactor(sim, k);
     world.inventory[k] -= Math.floor(world.inventory[k] * rate + (sim.rng.chance(world.inventory[k] * rate % 1) ? 1 : 0));
     world.inventory[k] = Math.max(0, world.inventory[k]);
   }

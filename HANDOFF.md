@@ -66,6 +66,7 @@ happened before.
 | `src/sim/maps.js` | Hand-drawn maps: run-length cell format (`packCells`/`unpackCells`), `BRUSHES`, `mapFromWorld`, `validateMap`, `applyMap` (used by `generateWorld`). |
 | `src/sim/walls.js` | Walls (`sim.defence`): `wallReason`/`wantWalls` (need felt), `planRing` (ring around the buildings, gates on the most-walked tiles), `planWalls` (planner hook: gates first, a few stakes at a time, stone upgrades), `batter` (breaches), `siegeJob` (raiders with no way in), `raidEnded` (a wall that held), `wallMood`. `world.wall`/`world.blocks(i, mover)` stop raiders and wild animals; `findPath` takes `mover`. |
 | `src/sim/roads.js` | Worn paths and roads (`sim.roads`, `world.wear`/`world.path`): `dailyRoads` (wear, paths forming and growing back, paving candidates, kin caravans), `jobPave`, `kinArrive`. |
+| `src/sim/crafts.js` | Crafts found by practised hands (`sim.crafts`): `tally` (from deliveries and tending), `CRAFTS`, `dailyCrafts`, `discover`, effects (`spoilFactor`, `clothesBonus`, `tendBonus`, `sellTrinkets`). |
 | `src/sim/share.js` | World codes: `encodeWorld`/`decodeWorld` (`PRV1.` + base64url JSON of seed, land, settlers, scenario — a custom one whole — a drawn map, storyteller and mod fingerprints), `worldCodeOf(sim)`. |
 | `src/sim/director.js` | Director progression: domain XP and power tiers (`POWER_TIER`, `lockReason`), faith milestones, temples (`bestTemple`, `favorCap`), scenarios and goals (`SCENARIOS`, `checkGoal`, `goalProgress`), achievements (`ACHIEVEMENTS`). |
 | `src/sim/combat.js` | Melee and ranged attacks (bows, thrown spears), barricade cover, watchtower volleys. |
@@ -113,7 +114,8 @@ Visual-only events go in `sim.effects`; narrative goes through `sim.log(text, ki
 | 15 | Migration & the map editor: nomad bands, a hand-drawn world, wolves that remember | ✅ Done |
 | 16 | Walls that grow from need: palisades, gates, stone walls, sieges | ✅ Done |
 | 17 | Daughter villages & trade roads: paths worn into roads, caravans between the colony's own villages | ✅ Done |
-| 18 | Crafts found, not researched: discoveries by settlers who handle a material often | ⏳ Next |
+| 18 | Crafts found, not researched: discoveries by settlers who handle a material often | ✅ Done |
+| 19 | Weather that travels: fronts that drift across the map, seen coming | ⏳ Next |
 
 ### Phase 3 summary (`src/sim/society.js`)
 
@@ -1042,6 +1044,64 @@ No road is placed by a planner: feet wear them in, and kin walk them home.
   - The council's "pave the road" proposal.
   - Caravan raids.
 
+### Phase 18 summary (`src/sim/crafts.js`)
+
+Small crafts are found by a named settler whose hands know a material well, not researched.
+
+- **Tallies**:
+  - `p.handled` counts what each colonist delivers to the stores (the `deliver` toil in
+    `jobs.js`): stone, fish, meat, berries, hides and healroot (`TALLIED`). Each wound tended
+    counts as `tend`.
+  - There is no randomness. Raiders' hands are not counted.
+  - The pawn inspector shows the top three ("Their hands know 108 stone, 42 fish").
+- **Discoveries** (`dailyCrafts`):
+  - From day 13, and at most one every 5 days. Every colonist past a craft's threshold rolls
+    `0.06 + overshoot (≤0.1) + skill × 0.008`, ±0.03 for industrious or lazy.
+  - `discover` records `{ by, name, tick }`, writes the tale to the chronicle, and adds the
+    deed "Discovered …" (renown 3).
+  - In five 40-day games: pottery on day 14 and day 28, herb lore on days 18 and 22, and none
+    on the coast seed. Most games find one craft by day 40.
+
+  | Craft | Tally (threshold) | Skill | Effect |
+  | --- | --- | --- | --- |
+  | Pottery | stone (60), needs shallow water within 18 tiles | mining | all food spoils ×0.75 |
+  | Smoking | fish + meat (60) | cooking | fish and meat spoil ×0.4 (about like bread) |
+  | Dyes | berries (90) | farming | fine clothes +2 mood ("Wearing dyed clothes") |
+  | Herb lore | healroot + 3 × wounds tended (36) | medicine | tend quality +0.12 |
+  | Shell trinkets | fish (40), coast only | crafting | each caravan pays 3 + adults (≤20) silver (`sellTrinkets`) |
+
+- **UI**: a "Crafts found" section in the Colony tab (icon, name, finder, date and effect;
+  clicking selects the finder), and the pawn inspector's tally line.
+- **Achievement**: Inventive Hands (three crafts), 32 in all.
+- **Determinism**: discoveries only roll from day 13, so all 15 fingerprint games match main.
+- **Balance**: 40 seeds × 40 days, settlers at day 40 on main → this phase:
+
+  | Land | Settlers |
+  | --- | --- |
+  | Temperate | 7.95 → 7.88 |
+  | Tundra | 7.63 → 7.60 |
+  | Arid | 7.70 → 7.60 |
+  | Marsh | 8.18 → 8.72 |
+  | Coast | 9.78 → 9.72 |
+  | All | 8.25 → 8.30 |
+
+  The re-measure that Phase 17 asked for (seeds 51–90, main → this phase): temperate 8.28 →
+  8.05, marsh 8.47 → 7.80. Main at Phase 17 is 8.28 and 8.47 on these seeds, so the
+  Phase 16 → 17 drops on seeds 11–50 look like seed noise.
+- **Tests**: `tests/crafts.test.js` has 6 tests, 125 in all.
+  - Tallying on delivery.
+  - No discoveries early or without practice.
+  - A named discovery with a deed, one at a time.
+  - Spoilage with pottery and smoking.
+  - Herb lore, and trinkets (coast only).
+  - Saves.
+- **Smoke**: discovers pottery and checks the Colony tab.
+- **Not done** (from the plan):
+  - New buildings (smoke rack, potter's wheel): the effects apply colony-wide instead.
+  - Clay as a terrain resource.
+  - Myths for renowned finders.
+  - The Director's dream nudge.
+
 ### Known issues / balance notes
 
 - Cold snaps are mostly solved by hearths and parkas. A colony that loses its hunters before
@@ -1078,43 +1138,51 @@ No road is placed by a planner: feet wear them in, and kin walk them home.
   `restoreSimRules`). Never run two differently-modded simulations side by side in one page or
   test.
 
-## Next phase: 18 — Crafts found, not researched
+## Next phase: 19 — Weather that travels
 
-Kept emergent: settlers who handle a material often enough stumble on a new use for it. It is
-a discovery by a named person, at a place, not a tech bought from the research queue. The
-tech tree stays for the big leaps; these are the small, local, surprising ones.
+The weather is a map-wide state today (`sim.env.weather`, `setWeather`). This phase makes it
+something that happens *somewhere*: fronts form at the map edge, drift across the land and
+pass over the colony, or miss it. Kept emergent: the settlers see a storm coming before it
+arrives, and what they do about it comes from systems they already have.
 
-- **Experience counters**:
-  - A per-settler `p.handled` tally of what they have worked with: clay dug, fish gutted,
-    berries picked, hides scraped and stones cut. Bump it where the existing jobs already
-    finish (`jobs.js` gather and craft toils), without rng.
-- **Discoveries** (daily, a small chance once a settler's tally passes a threshold; skill and
-  traits shift the odds; one discovery per colony per 5 days):
-  - *Pottery*: riverbank clay becomes a new terrain resource on SAND next to WATER. A potter's
-    jars make stored food spoil a third slower.
-  - *Smoking fish and meat*: a smoke rack building, and smoked food keeps (like bread).
-  - *Dyes*: berries and flax make coloured cloth, so fine clothes give more mood.
-  - *Shell trinkets* (coast only): sold to caravans for silver.
-  - *Herb lore*: a settler who has picked healroot many times finds a stronger remedy.
-- **Telling it**:
-  - A chronicle line names the finder ("Mara noticed that the clay by the river held its shape
-    in the fire…"), and the finder gets a deed.
-  - A crafts section in the Colony tab shows who found what, and where.
-  - A discovery can become a myth if its finder is renowned.
-- **Consequences**: crafts change trade (new goods for caravans), the planner (the new
-  building), and the Director's role (a dream can nudge a settler toward one, at a cost in
-  Favor).
-- **Determinism**: discoveries draw `rng` only once a tally passes its threshold (never in
-  the first 12 days), so fingerprints must match main.
+- **Fronts** (`src/sim/fronts.js`):
+  - `sim.fronts` is a list of `{ type, x, y, r, dx, dy, strength, born }`: rain, storm, snow or
+    a dry heat. They are born at an edge from the season and land (more on the coast, wind from
+    the sea). They move a tile or so an hour and fade as they go.
+  - The weather the colony feels is whatever front covers its centre. With no front it is clear
+    or overcast. `setWeather` stays as the API that the Director's powers and catastrophes use.
+    A power makes a front over the colony.
+- **Local effects**:
+  - Rain falls only under a front, so `rain`-driven crop growth, fire dousing and flooding
+    become per-tile (look up `frontAt(x, y)`).
+  - Fields on one side of the river can be watered while the other side's are not.
+  - Lightning strikes and fires happen only under storms.
+- **Seen coming**:
+  - A settler on a watchtower, or anyone with a long view, notices a storm front a few hours
+    out. The chronicle says so ("Dark clouds in the west").
+  - Settlers then bring the washing in: haulers pick up items lying outside, and farmers rush
+    a ripe harvest. This uses the existing job priorities, with a temporary bonus while a
+    storm is near.
+- **Consequences that feed other systems**:
+  - Boats at sea (Phase 11) ride out a front or run for the dock.
+  - Nomads (Phase 15) break camp ahead of snow.
+  - Raiders do not march in a blizzard.
+- **UI**:
+  - Fronts drawn as soft shadows and rain streaks over the land, moving.
+  - The minimap shows them.
+  - The weather line says "Rain to the west" when a front is near but not overhead.
+- **Determinism**: fronts draw `rng`. To keep the first 12 days identical to main, either
+  begin fronts on day 13, or derive them from a separate RNG stream seeded from `sim.seed`, so
+  the main stream is untouched. The separate stream is better and also suits later phases.
 - **Tests**:
-  - Each tally rises with work.
-  - A discovery happens past the threshold and names its finder.
-  - Pottery slows spoilage.
-  - The smoke rack is planned after the discovery.
+  - A front moves and fades.
+  - Rain falls only under it.
+  - A storm seen coming triggers the "bring it in" bonus.
+  - A power creates a front.
   - Saves.
   - The first 12 days match main.
-- **Check**: `npm test`, soak and smoke. Measure 40 seeds × 5 lands against main; crafts should
-  help a little and never decide a colony's fate.
+- **Check**: `npm test`, soak and smoke. Measure 40 seeds × 5 lands against main; drought and
+  storm deaths should not rise.
 
 ## Later phases (outline)
 
@@ -1131,5 +1199,6 @@ tech tree stays for the big leaps; these are the small, local, surprising ones.
 15. **Migration & the map editor** — done.
 16. **Walls that grow from need** — done.
 17. **Daughter villages & trade roads** — done.
-18. **Crafts found, not researched** — see above.
-19. **Ideas**, kept emergent: a second continent reached by sea, weather fronts that move across the map, fire arrows and siege ladders for raiders who meet a wall, and daughter villages with their own place on the map.
+18. **Crafts found, not researched** — done.
+19. **Weather that travels** — see above.
+20. **Ideas**, kept emergent: a second continent reached by sea, fire arrows and siege ladders for raiders who meet a wall, daughter villages with their own place on the map, and crafts that need their own workshops (smoke racks, a potter's wheel).

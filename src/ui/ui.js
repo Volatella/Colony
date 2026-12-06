@@ -18,6 +18,7 @@ import { answerRival, strikeShrine, answerCost, TEMPERS } from '../sim/rival.js'
 import { mapsBody, bindMaps } from './mapeditor.js';
 import { inviteBand } from '../sim/nomads.js';
 import { ringStatus } from '../sim/walls.js';
+import { CRAFTS } from '../sim/crafts.js';
 import { swayCouncil } from '../sim/council.js';
 import { inspireWonder } from '../sim/wonders.js';
 import { dedicateTemple } from '../sim/lore.js';
@@ -457,6 +458,8 @@ export class UI {
     if (p.injuries.length) html += `<div class="small muted">${p.injuries.length} wound${p.injuries.length > 1 ? 's' : ''}${p.injuries.every((i) => i.tended) ? ' (tended)' : ''}</div>`;
     if (p.faction === 'colony') {
       html += '<h4>Skills</h4><div class="grid2">' + SKILLS.map((s) => `<div>${s[0].toUpperCase() + s.slice(1)}</div><div>${'▮'.repeat(Math.round(p.skills[s] / 2))}<span class="muted"> ${Math.floor(p.skills[s])}</span></div>`).join('') + '</div>';
+      const hands = Object.entries(p.handled ?? {}).filter(([, n]) => n >= 10).sort((a, b) => b[1] - a[1]).slice(0, 3);
+      if (hands.length) html += `<div class="small muted">Their hands know ${hands.map(([k, n]) => (k === 'tend' ? `${n} wounds tended` : `${n} ${ITEMS[k]?.name.toLowerCase() ?? k}`)).join(', ')}.</div>`;
       const rels = Object.entries(p.opinions).map(([id, v]) => ({ o: sim.world.getPawn(+id), v })).filter((r) => r.o && !r.o.dead && r.o.faction === 'colony' && Math.abs(r.v) >= 8)
         .sort((a, b) => Math.abs(b.v) - Math.abs(a.v)).slice(0, 7);
       html += '<h4>Relationships</h4>';
@@ -819,6 +822,7 @@ export class UI {
       <div>Grace spent</div><div>${sim.director.grace}</div><div>Wrath spent</div><div>${sim.director.wrath}</div></div>`;
     const active = sim.raids.filter((r) => !r.over);
     if (active.length) html += `<h4>Threats</h4>${active.map((r) => `<div class="neg">${esc(r.gang)} (${r.retreating ? 'retreating' : 'attacking'})</div>`).join('')}`;
+    html += craftsHtml(sim);
     $('#tab-colony').innerHTML = html;
     this.drawChart($('#chart-pop'), [{ key: 'pop', color: '#8fd49a', label: 'Population' }, { key: 'food', color: '#e0a040', label: 'Food', scale: 0.1 }]);
     this.drawChart($('#chart-mood'), [{ key: 'mood', color: '#70a0e0', label: 'Mood' }, { key: 'faith', color: '#f3d98b', label: 'Faith' }]);
@@ -1245,4 +1249,13 @@ function roadRows(sim) {
   const R = sim.roads;
   if (!R || R.first == null) return '<div>Roads</div><div class="muted">no paths worn yet</div>';
   return `<div>Worn paths</div><div>${R.paths} tiles</div>${R.paved ? `<div>Paved road</div><div>${R.paved} tiles</div>` : ''}${R.kin ? `<div>Kin caravans</div><div>${R.kin}</div>` : ''}`;
+}
+
+function craftsHtml(sim) {
+  const known = Object.entries(sim.crafts?.known ?? {});
+  if (!known.length) return '';
+  return '<h4>Crafts found</h4>' + known.map(([id, k]) => {
+    const d = CRAFTS[id];
+    return `<div class="list-row" data-action="select-pawn" data-pawn="${k.by}"><span class="nm">${d.icon} ${esc(d.name)}</span><span class="small muted">found by ${esc(k.name)}, ${esc(sim.dateString(k.tick))}</span></div><div class="small muted">${esc(d.effect)}</div>`;
+  }).join('');
 }

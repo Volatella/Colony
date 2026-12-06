@@ -40,6 +40,7 @@ import { onWonderBuilt, dailyWonders } from './wonders.js';
 import { validateMap } from './maps.js';
 import { makeDefence, dailyWalls, wallMood, raidEnded, onWallBuilt } from './walls.js';
 import { makeRoads, dailyRoads, kinArrive } from './roads.js';
+import { makeCrafts, dailyCrafts, clothesBonus, sellTrinkets } from './crafts.js';
 
 const DISEASES = {
   flu: { name: 'Flu', rate: 0.012, imm: 0.022, drain: 0.15, contagion: 0.02 },
@@ -89,6 +90,7 @@ export class Simulation {
     this.nomads = makeNomads();
     this.defence = makeDefence();
     this.roads = makeRoads();
+    this.crafts = makeCrafts();
     this.rivalActing = false;
     this.onBeastSlain = (a) => {
       beastSlain(this, a);
@@ -546,7 +548,7 @@ export class Simulation {
     if (hasCondition(this, 'aurora')) add('Gazing at the aurora', 8);
     if (hasCondition(this, 'eclipse')) add('The sun has vanished', -8);
     if (hasCondition(this, 'ashfall')) add('Ash-choked sky', -4);
-    if (p.gear?.clothes) add('Wearing fine clothes', 4);
+    if (p.gear?.clothes) add(this.crafts?.known.dyes ? 'Wearing dyed clothes' : 'Wearing fine clothes', 4 + clothesBonus(this));
     if (p.heirloom) add(`Carries ${p.heirloom.name}`, 3);
     if (p.partner) {
       const o = this.world.getPawn(p.partner);
@@ -620,6 +622,7 @@ export class Simulation {
     dailyNomads(this);
     dailyWalls(this);
     dailyRoads(this);
+    dailyCrafts(this);
     dailySeas(this);
     // manhunting rages burn out
     for (const a of world.pawns) {
@@ -896,6 +899,7 @@ export class Simulation {
       }
       if (!members.some((m) => cheb(m.x, m.y, world.center.x, world.center.y) < 9)) continue;
       cv.traded = true;
+      sellTrinkets(this, cv);
       this.trade(cv);
       if (cv.kin) kinArrive(this, cv);
     }
